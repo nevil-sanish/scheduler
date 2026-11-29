@@ -1,0 +1,112 @@
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
+
+import 'models.dart';
+
+class AppDb {
+  AppDb._(this.db);
+  final Database db;
+
+  static Future<AppDb> open({String? path}) async {
+    final file = path ?? p.join(await getDatabasesPath(), 'scheduler.db');
+    final db = await openDatabase(file, version: 1, onCreate: (db, _) async {
+      await db.execute('''CREATE TABLE calendars(
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, color INTEGER NOT NULL,
+        kind TEXT NOT NULL, visible INTEGER NOT NULL DEFAULT 1,
+        google_id TEXT, sync_token TEXT, last_sync INTEGER)''');
+      await db.execute('''CREATE TABLE items(
+        id TEXT PRIMARY KEY, calendar_id TEXT NOT NULL, type TEXT NOT NULL,
+        title TEXT NOT NULL, description TEXT, location TEXT,
+        start INTEGER NOT NULL, "end" INTEGER NOT NULL, all_day INTEGER NOT NULL,
+        rrule TEXT, reminders TEXT, takeover INTEGER NOT NULL, done INTEGER NOT NULL,
+        google_id TEXT, dirty INTEGER NOT NULL, deleted INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL)''');
+      await db.execute('CREATE INDEX items_cal ON items(calendar_id)');
+      await db.execute('CREATE INDEX items_google ON items(google_id)');
+      // Per-occurrence completion for recurring tasks.
+      await db.execute('''CREATE TABLE occurrence_done(
+        item_id TEXT NOT NULL, day INTEGER NOT NULL, PRIMARY KEY(item_id, day))''');
+      await db.execute('''CREATE TABLE habits(
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, color INTEGER NOT NULL,
+        weekdays TEXT NOT NULL, target INTEGER NOT NULL, reminder INTEGER,
+        takeover INTEGER NOT NULL, archived INTEGER NOT NULL, created_at INTEGER NOT NULL)''');
+      await db.execute('''CREATE TABLE habit_log(
+        habit_id TEXT NOT NULL, day INTEGER NOT NULL, count INTEGER NOT NULL,
+        PRIMARY KEY(habit_id, day))''');
+    });
+    return AppDb._(db);
+  }
+
+  Future<List<SubCalendar>> calendars() async =>
+      (await db.query('calendars', orderBy: 'kind, name')).map(SubCalendar.fromMap).toList();
+
+  Future<void> saveCalendar(SubCalendar c) =>
+      db.insert('calendars', c.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+
+  Future<void> deleteCalendar(String id) async {
+    await db.transaction((t) async {
+      await t.delete('items', where: 'calendar_id = ?', whereArgs: [id]);
+      await t.delete('calendars', where: 'id = ?', whereArgs: [id]);
+    });
+  }
+
+  /// All items including soft-deleted ones (needed for sync).
+  Future<List<Item>> allItems() async => (await db.query('items')).map(Item.fromMap).toList();
+
+  Future<Item?> itemByGoogleId(String calendarId, String googleId) async {
+    final r = await db.query('items',
+        where: 'calendar_id = ? AND google_id = ?', whereArgs: [calendarId, googleId], limit: 1);
+    return r.isEmpty ? null : Item.fromMap(r.first);
+  }
+
+  Future<void> saveItem(Item i) =>
+      db.insert('items', i.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+
+  Future<void> purgeItem(String id) async {
+    await db.delete('items', where: 'id = ?', whereArgs: [id]);
+    await db.delete('occurrence_done', where: 'item_id = ?', whereArgs: [id]);
+  }
+
+  Future<Set<String>> occurrencesDone() async {
+    final r = await db.query('occurrence_done');
+    return {for (final m in r) '${m['item_id']}@${m['day']}'};
+  }
+
+  Future<void> setOccurrenceDone(String itemId, int day, bool done) async {
+    if (done) {
+      await db.insert('occurrence_done', {'item_id': itemId, 'day': day},
+          conflictAlgorithm: ConflictAlgorithm.ignore);
+    } else {
+      await db.delete('occurrence_done', where: 'item_id = ? AND day = ?', whereArgs: [itemId, day]);
+    }
+  }
+
+  Future<List<Habit>> habits() async =>
+      (await db.query('habits', orderBy: 'created_at')).map(Habit.fromMap).toList();
+
+  Future<void> saveHabit(Habit h) =>
+      db.insert('habits', h.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+
+  Future<void> deleteHabit(String id) async {
+    await db.delete('habit_log', where: 'habit_id = ?', whereArgs: [id]);
+    await db.delete('habits', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// habitId -> (dayKey -> count)
+  Future<Map<String, Map<int, int>>> habitLogs() async {
+    final out = <String, Map<int, int>>{};
+    for (final m in await db.query('habit_log')) {
+      (out[m['habit_id'] as String] ??= {})[m['day'] as int] = m['count'] as int;
+    }
+    return out;
+  }
+
+  Future<void> setHabitCount(String habitId, int day, int count) async {
+    if (count <= 0) {
+      await db.delete('habit_log', where: 'habit_id = ? AND day = ?', whereArgs: [habitId, day]);
+    } else {
+      await db.insert('habit_log', {'habit_id': habitId, 'day': day, 'count': count},
+          conflictAlgorithm: ConflictAlgorithm.replace);
+    }
+  }
+}

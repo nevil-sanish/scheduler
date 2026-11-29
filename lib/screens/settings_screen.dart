@@ -1,0 +1,230 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../models.dart';
+import '../services/alarms.dart';
+import '../services/google_sync.dart';
+import '../state.dart';
+import 'widgets.dart';
+
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObserver {
+  bool? _overlay;
+  bool? _exact;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _check();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed) _check();
+  }
+
+  Future<void> _check() async {
+    final o = await Alarms.instance.canOverlay();
+    final e = await Alarms.instance.canExact();
+    if (mounted) {
+      setState(() {
+        _overlay = o;
+        _exact = e;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final email = s.accountEmail;
+    Widget header(String t) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 24, 16, 4),
+          child: Text(t, style: TextStyle(color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.bold)),
+        );
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+        header('Google account'),
+        if (!GoogleSync.instance.configured)
+          const ListTile(
+            leading: Icon(Icons.error_outline),
+            title: Text('Google sign-in is not configured in this build'),
+            subtitle: Text('Build with --dart-define-from-file=env.json (see README).'),
+          )
+        else if (email == null)
+          ListTile(
+            leading: const Icon(Icons.login),
+            title: const Text('Sign in with Google'),
+            subtitle: const Text('Sync with Google Calendar and Google Tasks'),
+            onTap: () async {
+              try {
+                await s.signIn();
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sign-in failed: $e')));
+                }
+              }
+            },
+          )
+        else ...[
+          ListTile(
+            leading: const Icon(Icons.account_circle),
+            title: Text(email),
+            subtitle: Text(s.syncing ? 'Syncing…' : (s.lastSyncMessage ?? 'Signed in')),
+            trailing: IconButton(
+              icon: const Icon(Icons.sync),
+              onPressed: s.syncing ? null : () => s.sync(interactive: true),
+            ),
+          ),
+          ListTile(leading: const Icon(Icons.logout), title: const Text('Sign out'), onTap: s.signOut),
+        ],
+        header('Calendars'),
+        for (final c in s.calendars)
+          ListTile(
+            leading: CircleAvatar(radius: 10, backgroundColor: c.colorValue),
+            title: Text(c.name),
+            subtitle: Text([
+              c.kind == CalendarKind.events ? 'Events' : 'Tasks',
+              if (c.googleId != null) 'Google',
+              if (!c.visible) 'Hidden',
+            ].join(' · ')),
+            trailing: Switch(value: c.visible, onChanged: (v) => s.saveCalendar(c..visible = v)),
+            onTap: () => _editCalendar(context, c),
+          ),
+        Wrap(spacing: 8, children: [
+          const SizedBox(width: 8),
+          ActionChip(
+              avatar: const Icon(Icons.add, size: 18),
+              label: const Text('Calendar'),
+              onPressed: () => _editCalendar(context, s.newCalendar(CalendarKind.events))),
+          ActionChip(
+              avatar: const Icon(Icons.add, size: 18),
+              label: const Text('Task list'),
+              onPressed: () => _editCalendar(context, s.newCalendar(CalendarKind.tasks))),
+        ]),
+        header('Alarms and screen takeover'),
+        ListTile(
+          leading: const Icon(Icons.notifications_active_outlined),
+          title: const Text('Notifications'),
+          subtitle: const Text('Allow notifications so reminders can ring'),
+          onTap: Alarms.instance.requestBasicPermissions,
+        ),
+        ListTile(
+          leading: const Icon(Icons.lock_clock),
+          title: const Text('Full-screen on the lock screen'),
+          subtitle: const Text('Android 14+: allow "Full screen notifications" for Scheduler'),
+          onTap: Alarms.instance.requestFullScreen,
+        ),
+        ListTile(
+          leading: Icon(Icons.open_in_new, color: _overlay == false ? Colors.orange : null),
+          title: const Text('Take over an unlocked screen'),
+          subtitle: Text(_overlay == true
+              ? 'Allowed'
+              : 'Needs "Display over other apps". Without it you get a heads-up alert while using the phone.'),
+          onTap: () => Alarms.instance.openOverlaySettings(),
+        ),
+        ListTile(
+          leading: Icon(Icons.alarm, color: _exact == false ? Colors.orange : null),
+          title: const Text('Exact alarms'),
+          subtitle: Text(_exact == true ? 'Allowed' : 'Not allowed: reminders may be late'),
+          onTap: Alarms.instance.requestExact,
+        ),
+        ListTile(
+          leading: const Icon(Icons.battery_saver),
+          title: const Text('Battery optimisation'),
+          subtitle: const Text('Exclude Scheduler so the phone maker does not kill alarms'),
+          onTap: Alarms.instance.openBatterySettings,
+        ),
+        ListTile(
+          leading: const Icon(Icons.play_arrow),
+          title: const Text('Test the takeover screen'),
+          onTap: () {
+            final now = DateTime.now();
+            final o = s.occurrences(dateOnly(now), dateOnly(now).add(const Duration(days: 1))).firstOrNull;
+            if (o != null) {
+              s.openTakeover(TakeoverRequest(item: o.item, occurrenceStart: o.start));
+            } else if (s.habits.isNotEmpty) {
+              s.openTakeover(TakeoverRequest(habit: s.habits.first, day: dayKey(now)));
+            } else {
+              ScaffoldMessenger.of(context)
+                  .showSnackBar(const SnackBar(content: Text('Add an item for today first')));
+            }
+          },
+        ),
+      ]),
+    );
+  }
+
+  Future<void> _editCalendar(BuildContext context, SubCalendar c) async {
+    final s = context.read<AppState>();
+    final exists = s.calendars.any((x) => x.id == c.id);
+    final name = TextEditingController(text: c.name);
+    var color = c.color;
+    await showDialog<void>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, set) => AlertDialog(
+          title: Text(exists ? 'Edit ${c.kind == CalendarKind.events ? 'calendar' : 'task list'}'
+              : 'New ${c.kind == CalendarKind.events ? 'calendar' : 'task list'}'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: name, autofocus: true, decoration: const InputDecoration(labelText: 'Name')),
+            const SizedBox(height: 16),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final p in calendarPalette)
+                GestureDetector(
+                  onTap: () => set(() => color = p),
+                  child: CircleAvatar(
+                      radius: 14,
+                      backgroundColor: Color(p),
+                      child: color == p ? const Icon(Icons.check, size: 16, color: Colors.white) : null),
+                ),
+            ]),
+            if (exists && c.googleId != null)
+              const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: Text('Renaming and deleting only change this phone; the Google copy stays.',
+                    style: TextStyle(fontSize: 12)),
+              ),
+          ]),
+          actions: [
+            if (exists)
+              TextButton(
+                onPressed: () async {
+                  if (await confirm(d, 'Delete "${c.name}"?', 'Its items are removed from this phone.')) {
+                    await s.deleteCalendar(c);
+                    if (d.mounted) Navigator.pop(d);
+                  }
+                },
+                child: const Text('Delete'),
+              ),
+            TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                if (name.text.trim().isEmpty) return;
+                await s.saveCalendar(c
+                  ..name = name.text.trim()
+                  ..color = color);
+                if (d.mounted) Navigator.pop(d);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

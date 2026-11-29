@@ -21,24 +21,27 @@ object Takeover {
     private const val PREFS = "scheduler_takeover"
     private const val KEY = "pending"
 
-    fun schedule(ctx: Context, items: List<Pair<Long, String>>) {
+    /** Each item has "at" and "payload"; clock alarms also carry "sound", "volume" and "vibrate". */
+    fun schedule(ctx: Context, items: List<JSONObject>) {
         cancelAll(ctx)
         val now = System.currentTimeMillis()
         val keep = JSONArray()
-        items.filter { it.first > now }.forEachIndexed { i, (at, payload) ->
-            set(ctx, i, at, payload)
-            keep.put(JSONObject().put("at", at).put("payload", payload))
+        items.filter { it.getLong("at") > now }.forEachIndexed { i, o ->
+            set(ctx, i, o.getLong("at"), o.getString("payload"))
+            keep.put(o)
         }
         prefs(ctx).edit().putString(KEY, keep.toString()).apply()
     }
 
     fun restore(ctx: Context) {
         val arr = JSONArray(prefs(ctx).getString(KEY, "[]"))
-        val items = (0 until arr.length()).map {
-            val o = arr.getJSONObject(it)
-            o.getLong("at") to o.getString("payload")
-        }
-        schedule(ctx, items)
+        schedule(ctx, (0 until arr.length()).map { arr.getJSONObject(it) })
+    }
+
+    /** The stored entry for [payload], to read an alarm's sound settings when it fires. */
+    fun entry(ctx: Context, payload: String): JSONObject? {
+        val arr = JSONArray(prefs(ctx).getString(KEY, "[]"))
+        return (0 until arr.length()).map { arr.getJSONObject(it) }.firstOrNull { it.optString("payload") == payload }
     }
 
     fun cancelAll(ctx: Context) {
@@ -79,6 +82,15 @@ object Takeover {
 class TakeoverReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val payload = intent.getStringExtra(Takeover.EXTRA_PAYLOAD) ?: return
+        if (payload.startsWith("alarm:")) {
+            val e = Takeover.entry(ctx, payload)
+            AlarmSound.start(
+                ctx,
+                e?.optString("sound")?.takeIf { it.isNotEmpty() },
+                e?.optDouble("volume", 0.8) ?: 0.8,
+                e?.optBoolean("vibrate", true) ?: true,
+            )
+        }
         if (!Takeover.canOverlay(ctx)) return
         val open = Intent(ctx, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

@@ -9,6 +9,7 @@ import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../logic/triggers.dart';
+import '../models.dart';
 
 /// Schedules reminders as alarm-style notifications and, where allowed,
 /// native alarms that bring the takeover screen to the front.
@@ -45,18 +46,59 @@ class Alarms {
     ],
   );
 
-  static const _reminderChannel = AndroidNotificationDetails(
-    'reminders',
+  // A plain notification with a short buzz: the default for every reminder.
+  // (New channel id: Android keeps a channel's settings once created.)
+  static final _reminderChannel = AndroidNotificationDetails(
+    'reminders_quiet',
     'Reminders',
-    channelDescription: 'Ordinary reminders for items without takeover',
+    channelDescription: 'Reminders for events, tasks and habits',
     importance: Importance.high,
     priority: Priority.high,
+    vibrationPattern: Int64List.fromList([0, 120]),
     category: AndroidNotificationCategory.reminder,
-    actions: [
+    actions: const [
       AndroidNotificationAction('done', 'Done', showsUserInterface: true),
       AndroidNotificationAction('snooze', 'Snooze 10 min', showsUserInterface: true),
     ],
   );
+
+  // Clock alarms: the receiver plays the chosen ringtone, so this notification is silent.
+  static const _alarmChannel = AndroidNotificationDetails(
+    'clock_alarm',
+    'Alarms',
+    channelDescription: 'Clock alarms you set in the app',
+    importance: Importance.max,
+    priority: Priority.max,
+    fullScreenIntent: true,
+    category: AndroidNotificationCategory.alarm,
+    visibility: NotificationVisibility.public,
+    playSound: false,
+    enableVibration: false,
+    autoCancel: false,
+    ongoing: true,
+    actions: [
+      AndroidNotificationAction('open', 'Turn off', showsUserInterface: true),
+      AndroidNotificationAction('snooze', 'Snooze', showsUserInterface: true),
+    ],
+  );
+
+  Future<void> playSound(Alarm a) => _native.invokeMethod('playAlarm', {
+        'sound': a.ringtone,
+        'volume': a.volume,
+        'vibrate': a.vibrate,
+      });
+  Future<void> stopSound() => _native.invokeMethod('stopAlarm');
+
+  /// Opens Android's alarm sound picker. Returns (uri, title), or null if cancelled.
+  Future<(String?, String)?> pickRingtone(String? current) async {
+    final r = await _native.invokeMapMethod<String, Object?>('pickRingtone', {'current': current});
+    if (r == null) return null;
+    return (r['uri'] as String?, (r['title'] as String?) ?? 'Ringtone');
+  }
+
+  Future<bool> ignoresBattery() async =>
+      Platform.isAndroid ? (await _native.invokeMethod<bool>('ignoresBattery')) ?? true : true;
+  Future<void> requestIgnoreBattery() => _native.invokeMethod('requestIgnoreBattery');
 
   Future<String?> init() async {
     tzdata.initializeTimeZones();
@@ -120,7 +162,11 @@ class Alarms {
         body: t.body,
         payload: t.payload,
         notificationDetails: NotificationDetails(
-          android: t.takeover ? _takeoverChannel : _reminderChannel,
+          android: t.alarm != null
+              ? _alarmChannel
+              : t.takeover
+                  ? _takeoverChannel
+                  : _reminderChannel,
           iOS: const DarwinNotificationDetails(interruptionLevel: InterruptionLevel.timeSensitive),
         ),
         androidScheduleMode:
@@ -131,7 +177,16 @@ class Alarms {
       await _native.invokeMethod('schedule', {
         'items': [
           for (final t in triggers)
-            if (t.takeover) {'at': t.at.millisecondsSinceEpoch, 'payload': t.payload}
+            if (t.takeover)
+              {
+                'at': t.at.millisecondsSinceEpoch,
+                'payload': t.payload,
+                if (t.alarm != null) ...{
+                  'sound': t.alarm!.ringtone ?? '',
+                  'volume': t.alarm!.volume,
+                  'vibrate': t.alarm!.vibrate,
+                },
+              }
         ],
       });
     }

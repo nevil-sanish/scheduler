@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
@@ -23,15 +24,30 @@ class TakeoverRequest {
 }
 
 class AppState extends ChangeNotifier {
-  AppState(this.db);
-  final AppDb db;
+  AppState(this.db) : deviceDb = db;
+
+  /// Calendars, items and habits of the current Google account.
+  AppDb db;
+
+  /// Alarms belong to the phone, not to an account.
+  final AppDb deviceDb;
   final _uuid = const Uuid();
+  static final _timeFmt = DateFormat.jm();
 
   List<SubCalendar> calendars = [];
   List<Item> items = [];
   List<Habit> habits = [];
   Map<String, Map<int, int>> habitLogs = {};
   Set<String> occurrenceDone = {};
+  List<Alarm> alarms = [];
+
+  /// Calendar display switches, as in Google Calendar's drawer.
+  bool showBirthdays = true;
+  bool showHolidays = true;
+  bool showTasksInCalendar = true;
+
+  /// The clock alarm ringing now, if any.
+  Alarm? ringing;
 
   /// Bumped on every change; screens use it to skip recomputing.
   int version = 0;
@@ -70,6 +86,11 @@ class AppState extends ChangeNotifier {
     habits = await db.habits();
     habitLogs = await db.habitLogs();
     occurrenceDone = await db.occurrencesDone();
+    alarms = await deviceDb.alarms();
+    final prefs = await SharedPreferences.getInstance();
+    showBirthdays = prefs.getBool('show_birthdays') ?? true;
+    showHolidays = prefs.getBool('show_holidays') ?? true;
+    showTasksInCalendar = prefs.getBool('show_tasks_calendar') ?? true;
     await _loadSnoozes();
     notifyListeners();
   }
@@ -79,8 +100,9 @@ class AppState extends ChangeNotifier {
     _openSub = Alarms.instance.opened.listen(handleOpened);
     if (launch != null) await handleOpened(launch);
     await reschedule();
+    await _loadAccounts();
     if (await GoogleSync.instance.restore() != null) {
-      notifyListeners();
+      await _useAccountDb();
       unawaited(sync());
     }
   }
@@ -93,6 +115,56 @@ class AppState extends ChangeNotifier {
 
   // ---- queries ----
 
+  static bool isHolidayCalendar(SubCalendar c) => c.googleId?.contains('#holiday@') ?? false;
+
+  Future<void> setDisplay({bool? birthdays, bool? holidays, bool? tasks}) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (birthdays != null) await prefs.setBool('show_birthdays', showBirthdays = birthdays);
+    if (holidays != null) await prefs.setBool('show_holidays', showHolidays = holidays);
+    if (tasks != null) await prefs.setBool('show_tasks_calendar', showTasksInCalendar = tasks);
+    await _changed();
+  }
+
+  // ---- alarms ----
+
+  Alarm newAlarm() {
+    final n = DateTime.now().add(const Duration(hours: 1));
+    return Alarm(id: _uuid.v4(), minutes: n.hour * 60);
+  }
+
+  Future<void> saveAlarm(Alarm a) async {
+    await deviceDb.saveAlarm(a);
+    alarms = await deviceDb.alarms();
+    await _changed();
+  }
+
+  Future<void> deleteAlarm(Alarm a) async {
+    await deviceDb.deleteAlarm(a.id);
+    alarms = await deviceDb.alarms();
+    await _changed();
+  }
+
+  /// Stops the ringing alarm. A one-time alarm turns itself off.
+  Future<void> stopAlarm({Duration? snooze}) async {
+    final a = ringing;
+    ringing = null;
+    await Alarms.instance.stopSound();
+    if (a != null) {
+      _snoozes.removeWhere((k, _) => k.startsWith('alarm:${a.id}:'));
+      if (snooze != null) {
+        final at = DateTime.now().add(snooze);
+        _snoozes['alarm:${a.id}:${at.millisecondsSinceEpoch}'] = (at, a.label.isEmpty ? 'Alarm' : a.label);
+      } else if (a.days.isEmpty) {
+        a.enabled = false;
+        await deviceDb.saveAlarm(a);
+        alarms = await deviceDb.alarms();
+      }
+    }
+    notifyListeners();
+    await Alarms.instance.cancelShown();
+    await reschedule();
+  }
+
   SubCalendar? calendar(String id) => calendars.where((c) => c.id == id).firstOrNull;
   Set<String> get visibleCalendarIds => {for (final c in calendars) if (c.visible) c.id};
   List<SubCalendar> get eventCalendars => calendars.where((c) => c.kind == CalendarKind.events).toList();
@@ -104,9 +176,11 @@ class AppState extends ChangeNotifier {
 
   List<Occurrence> _computeOccurrences(DateTime from, DateTime to, ItemType? type) {
     final vis = visibleCalendarIds;
+    if (!showHolidays) vis.removeAll(calendars.where(isHolidayCalendar).map((c) => c.id));
     final out = <Occurrence>[
       for (final i in items)
-        if (vis.contains(i.calendarId) && (type == null || i.type == type)) ...occurrencesIn(i, from, to)
+        if (vis.contains(i.calendarId) && (type == null || i.type == type) && (showBirthdays || !i.birthday))
+          ...occurrencesIn(i, from, to)
     ]..sort((a, b) => a.start.compareTo(b.start));
     return out;
   }
@@ -239,17 +313,34 @@ class AppState extends ChangeNotifier {
       habitLogs: habitLogs,
       now: now,
     );
-    triggers.addAll([
-      for (final e in _snoozes.entries)
-        Trigger(
-          id: e.key.hashCode & 0x3FFFFFFF,
-          at: e.value.$1,
-          title: e.value.$2,
-          body: 'Snoozed',
-          payload: e.key,
-          takeover: true,
-        ),
-    ]);
+    for (final a in alarms) {
+      final at = a.nextAfter(now);
+      if (at == null) continue;
+      triggers.add(Trigger(
+        id: 'alarm|${a.id}'.hashCode & 0x3FFFFFFF,
+        at: at,
+        title: a.label.isEmpty ? 'Alarm' : a.label,
+        body: _timeFmt.format(at),
+        payload: 'alarm:${a.id}:${at.millisecondsSinceEpoch}',
+        takeover: true,
+        alarm: a,
+      ));
+    }
+    for (final e in _snoozes.entries) {
+      final p = e.key.split(':');
+      final alarm = p[0] == 'alarm' ? alarms.where((a) => a.id == p[1]).firstOrNull : null;
+      final req = alarm == null ? _resolve(e.key) : null;
+      if (alarm == null && req == null) continue;
+      triggers.add(Trigger(
+        id: e.key.hashCode & 0x3FFFFFFF,
+        at: e.value.$1,
+        title: e.value.$2,
+        body: 'Snoozed',
+        payload: e.key,
+        takeover: alarm != null || (req!.item?.takeover ?? req.habit!.takeover),
+        alarm: alarm,
+      ));
+    }
     triggers.sort((a, b) => a.at.compareTo(b.at));
     try {
       await Alarms.instance.scheduleAll(triggers);
@@ -263,6 +354,19 @@ class AppState extends ChangeNotifier {
     final sep = raw.indexOf('|');
     final action = sep < 0 ? 'open' : raw.substring(0, sep);
     final payload = sep < 0 ? raw : raw.substring(sep + 1);
+    if (payload.startsWith('alarm:')) {
+      final id = payload.split(':')[1];
+      final a = alarms.where((x) => x.id == id).firstOrNull;
+      if (a == null) return;
+      if (action == 'snooze') {
+        ringing = a;
+        return stopAlarm(snooze: Duration(minutes: a.snoozeMinutes));
+      }
+      ringing = a;
+      notifyListeners();
+      await Alarms.instance.playSound(a);
+      return;
+    }
     final req = _resolve(payload);
     if (req == null) return;
     switch (action) {
@@ -348,9 +452,54 @@ class AppState extends ChangeNotifier {
 
   // ---- Google ----
 
+  /// Accounts signed in on this phone: email -> (name, photo URL).
+  List<({String email, String? name, String? photo})> accounts = [];
+
+  String? get accountPhoto => GoogleSync.instance.account?.photoUrl;
+
+  Future<void> _loadAccounts() async {
+    final p = await SharedPreferences.getInstance();
+    final raw = jsonDecode(p.getString('accounts') ?? '[]') as List;
+    accounts = [
+      for (final m in raw.cast<Map<String, dynamic>>())
+        (email: m['email'] as String, name: m['name'] as String?, photo: m['photo'] as String?)
+    ];
+  }
+
+  /// Opens the local database that belongs to the signed-in account. The first
+  /// account keeps the original database so nothing is lost on upgrade.
+  Future<void> _useAccountDb() async {
+    final a = GoogleSync.instance.account;
+    if (a == null) return;
+    final p = await SharedPreferences.getInstance();
+    final dbs = Map<String, String>.from(jsonDecode(p.getString('account_dbs') ?? '{}') as Map);
+    final file = dbs[a.email] ??= dbs.isEmpty ? '' : 'scheduler_${a.email.hashCode.toUnsigned(32)}.db';
+    await p.setString('account_dbs', jsonEncode(dbs));
+    GoogleSync.scope = file.isEmpty ? '' : '${a.email}/';
+    accounts.removeWhere((x) => x.email == a.email);
+    accounts.insert(0, (email: a.email, name: a.displayName, photo: a.photoUrl));
+    await p.setString('accounts', jsonEncode([
+      for (final x in accounts) {'email': x.email, 'name': x.name, 'photo': x.photo}
+    ]));
+    final target = file.isEmpty ? deviceDb : await AppDb.open(name: file);
+    if (!identical(target, db)) {
+      if (!identical(db, deviceDb)) await db.db.close();
+      db = target;
+    }
+    await load();
+  }
+
   Future<void> signIn() async {
     await GoogleSync.instance.signIn();
-    notifyListeners();
+    await _useAccountDb();
+    await sync(interactive: true);
+  }
+
+  /// Google's account picker; the chosen account's calendars, tasks and habits load.
+  Future<void> switchAccount() async {
+    await GoogleSync.instance.switchAccount();
+    await _useAccountDb();
+    await reschedule();
     await sync(interactive: true);
   }
 

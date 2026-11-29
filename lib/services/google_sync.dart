@@ -40,14 +40,17 @@ class GoogleSync {
 
   static const _ignoredKey = 'ignored_google_calendars';
 
+  /// Prefix for this account's prefs keys; empty for the first account (older installs).
+  static String scope = '';
+
   /// Google calendars/task lists the user removed from the phone; never re-imported.
   static Future<void> ignoreRemote(String googleId) async {
     final p = await SharedPreferences.getInstance();
-    await p.setStringList(_ignoredKey, {...?p.getStringList(_ignoredKey), googleId}.toList());
+    await p.setStringList(scope + _ignoredKey, {...?p.getStringList(scope + _ignoredKey), googleId}.toList());
   }
 
   static Future<Set<String>> _ignored() async =>
-      {...?(await SharedPreferences.getInstance()).getStringList(_ignoredKey)};
+      {...?(await SharedPreferences.getInstance()).getStringList(scope + _ignoredKey)};
 
   Future<void> init() async {
     if (_ready || !configured) return;
@@ -77,6 +80,17 @@ class GoogleSync {
   Future<void> signOut() async {
     account = null;
     if (_ready) await GoogleSignIn.instance.disconnect();
+  }
+
+  /// Signs out of this app only (the account stays on the phone) and shows
+  /// Google's account picker, to add or switch to another account.
+  Future<GoogleSignInAccount> switchAccount() async {
+    await init();
+    if (!_ready) throw StateError('GOOGLE_WEB_CLIENT_ID was not set at build time');
+    try {
+      await GoogleSignIn.instance.signOut();
+    } catch (_) {}
+    return signIn();
   }
 
   Future<AuthClient?> _client({required bool interactive}) async {
@@ -210,12 +224,12 @@ class GoogleSync {
 
   static Future<void> queueHabitDelete(String eventId) async {
     final p = await SharedPreferences.getInstance();
-    await p.setStringList(_habitDeletesKey, [...?p.getStringList(_habitDeletesKey), eventId]);
+    await p.setStringList(scope + _habitDeletesKey, [...?p.getStringList(scope + _habitDeletesKey), eventId]);
   }
 
   Future<String> _ensureHabitsCalendar(gcal.CalendarApi cal) async {
     final p = await SharedPreferences.getInstance();
-    var id = p.getString(_habitsCalKey);
+    var id = p.getString(scope + _habitsCalKey);
     if (id != null) {
       try {
         await cal.calendars.get(id);
@@ -231,7 +245,7 @@ class GoogleSync {
         page = r.nextPageToken;
       } while (page != null && id == null);
       id ??= (await cal.calendars.insert(gcal.Calendar(summary: 'Habits', timeZone: tz.local.name))).id;
-      await p.setString(_habitsCalKey, id!);
+      await p.setString(scope + _habitsCalKey, id!);
     }
     await ignoreRemote(id);
     return id;
@@ -263,12 +277,12 @@ class GoogleSync {
   Future<void> _syncHabits(AppDb db, gcal.CalendarApi cal, SyncReport report) async {
     final calId = await _ensureHabitsCalendar(cal);
     final p = await SharedPreferences.getInstance();
-    for (final id in p.getStringList(_habitDeletesKey) ?? const <String>[]) {
+    for (final id in p.getStringList(scope + _habitDeletesKey) ?? const <String>[]) {
       try {
         await cal.events.delete(calId, id);
       } catch (_) {}
     }
-    await p.remove(_habitDeletesKey);
+    await p.remove(scope + _habitDeletesKey);
     for (final h in await db.habits()) {
       if (h.archived) {
         if (h.googleEventId != null) {
@@ -424,6 +438,7 @@ class GoogleSync {
     );
     item
       ..title = ev.summary ?? '(No title)'
+      ..birthday = ev.eventType == 'birthday'
       ..description = ev.description ?? ''
       ..location = ev.location ?? ''
       ..start = start

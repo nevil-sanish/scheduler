@@ -72,12 +72,13 @@ class Item {
     this.allDay = false,
     this.rrule,
     this.reminders = const [10],
-    this.takeover = true,
+    this.takeover = false,
     this.done = false,
     this.googleId,
     this.dirty = true,
     this.deleted = false,
     this.exdates = const [],
+    this.birthday = false,
     DateTime? updatedAt,
   }) : updatedAt = updatedAt ?? DateTime.now();
 
@@ -107,6 +108,9 @@ class Item {
   /// Original start times (ms) of repeats that were moved or cancelled in Google;
   /// the moved ones exist as their own items.
   List<int> exdates;
+
+  /// A Google birthday event (shown or hidden with the Birthdays switch).
+  bool birthday;
   DateTime updatedAt;
 
   Duration get duration => end.difference(start);
@@ -134,6 +138,7 @@ class Item {
         'deleted': deleted ? 1 : 0,
         'updated_at': updatedAt.millisecondsSinceEpoch,
         'exdates': exdates.join(','),
+        'birthday': birthday ? 1 : 0,
       };
 
   factory Item.fromMap(Map<String, Object?> m) => Item(
@@ -154,6 +159,7 @@ class Item {
         dirty: (m['dirty'] as int) == 1,
         deleted: (m['deleted'] as int) == 1,
         exdates: _ints(m['exdates'] as String?),
+        birthday: (m['birthday'] as int? ?? 0) == 1,
         updatedAt: _date(m['updated_at']),
       );
 
@@ -176,7 +182,7 @@ class Habit {
     this.weekdays = const [1, 2, 3, 4, 5, 6, 7],
     this.targetPerDay = 1,
     this.reminderMinutes,
-    this.takeover = true,
+    this.takeover = false,
     this.archived = false,
     this.googleEventId,
     DateTime? createdAt,
@@ -226,6 +232,83 @@ class Habit {
         archived: (m['archived'] as int) == 1,
         googleEventId: m['google_event_id'] as String?,
         createdAt: _date(m['created_at']),
+      );
+}
+
+/// A clock alarm. [days] are ISO weekdays it repeats on; empty means once.
+class Alarm {
+  Alarm({
+    required this.id,
+    required this.minutes,
+    this.label = '',
+    this.days = const [],
+    this.enabled = true,
+    this.ringtone,
+    this.ringtoneName = 'Default alarm',
+    this.volume = 0.8,
+    this.vibrate = true,
+    this.mathTask = true,
+    this.snoozeMinutes = 5,
+  });
+
+  final String id;
+
+  /// Minutes after midnight.
+  int minutes;
+  String label;
+  List<int> days;
+  bool enabled;
+
+  /// Android ringtone URI, or null for the default alarm sound.
+  String? ringtone;
+  String ringtoneName;
+  double volume;
+  bool vibrate;
+
+  /// Solve a sum to turn the alarm off.
+  bool mathTask;
+  int snoozeMinutes;
+
+  int get hour => minutes ~/ 60;
+  int get minute => minutes % 60;
+
+  /// Next time this alarm rings after [now], or null when it is off.
+  DateTime? nextAfter(DateTime now) {
+    if (!enabled) return null;
+    for (var i = 0; i < 8; i++) {
+      final d = DateTime(now.year, now.month, now.day + i, hour, minute);
+      if (!d.isAfter(now)) continue;
+      if (days.isEmpty || days.contains(d.weekday)) return d;
+    }
+    return null;
+  }
+
+  Map<String, Object?> toMap() => {
+        'id': id,
+        'minutes': minutes,
+        'label': label,
+        'days': days.join(','),
+        'enabled': enabled ? 1 : 0,
+        'ringtone': ringtone,
+        'ringtone_name': ringtoneName,
+        'volume': volume,
+        'vibrate': vibrate ? 1 : 0,
+        'math': mathTask ? 1 : 0,
+        'snooze': snoozeMinutes,
+      };
+
+  factory Alarm.fromMap(Map<String, Object?> m) => Alarm(
+        id: m['id'] as String,
+        minutes: m['minutes'] as int,
+        label: (m['label'] as String?) ?? '',
+        days: _ints(m['days'] as String?),
+        enabled: (m['enabled'] as int) == 1,
+        ringtone: m['ringtone'] as String?,
+        ringtoneName: (m['ringtone_name'] as String?) ?? 'Default alarm',
+        volume: (m['volume'] as num).toDouble(),
+        vibrate: (m['vibrate'] as int) == 1,
+        mathTask: (m['math'] as int) == 1,
+        snoozeMinutes: m['snooze'] as int,
       );
 }
 

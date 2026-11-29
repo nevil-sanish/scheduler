@@ -1,11 +1,13 @@
 import 'package:calendar_view/calendar_view.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import 'db.dart';
 import 'screens/calendar_screen.dart';
+import 'screens/permissions.dart';
 import 'screens/habits_screen.dart';
-import 'screens/settings_screen.dart';
+import 'screens/alarms_screen.dart';
 import 'screens/takeover_screen.dart';
 import 'screens/tasks_screen.dart';
 import 'screens/today_screen.dart';
@@ -19,7 +21,6 @@ Future<void> main() async {
   await state.load();
   runApp(ChangeNotifierProvider.value(value: state, child: const SchedulerApp()));
   await state.start(launch);
-  await Alarms.instance.requestBasicPermissions();
 }
 
 class SchedulerApp extends StatelessWidget {
@@ -60,12 +61,16 @@ class SchedulerApp extends StatelessWidget {
           labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
         ),
         snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+        // Smooth, consistent page transitions.
+        pageTransitionsTheme: const PageTransitionsTheme(builders: {
+          TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+        }),
       );
     }
     return CalendarControllerProvider<Object?>(
       controller: EventController<Object?>(),
       child: MaterialApp(
-        title: 'Scheduler',
+        title: 'Agentic Scheduler',
         debugShowCheckedModeBanner: false,
         theme: theme(Brightness.light),
         darkTheme: theme(Brightness.dark),
@@ -84,20 +89,24 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> with WidgetsBindingObserver {
   int _tab = 0;
   bool _takeoverOpen = false;
+  bool _ringOpen = false;
   late final AppState _state;
 
   @override
   void initState() {
     super.initState();
     _state = context.read<AppState>();
-    _state.addListener(_maybeShowTakeover);
+    _state.addListener(_onState);
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowTakeover());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _onState();
+      maybeShowFirstRunPermissions(context);
+    });
   }
 
   @override
   void dispose() {
-    _state.removeListener(_maybeShowTakeover);
+    _state.removeListener(_onState);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -108,6 +117,26 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       _state.reschedule();
       _state.sync();
     }
+  }
+
+  void _onState() {
+    _maybeShowRing();
+    _maybeShowTakeover();
+  }
+
+  Future<void> _maybeShowRing() async {
+    final a = _state.ringing;
+    if (_ringOpen || a == null || !mounted) return;
+    _ringOpen = true;
+    final nav = Navigator.of(context);
+    void closeWhenStopped() {
+      if (_state.ringing == null && nav.canPop()) nav.pop();
+    }
+
+    _state.addListener(closeWhenStopped);
+    await nav.push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => AlarmRingScreen(alarm: a)));
+    _state.removeListener(closeWhenStopped);
+    _ringOpen = false;
   }
 
   Future<void> _maybeShowTakeover() async {
@@ -121,24 +150,85 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     if (_state.takeover != null) _state.dismissTakeover();
   }
 
+  static const _items = [
+    (Icons.today_outlined, Icons.today, 'Today'),
+    (Icons.calendar_month_outlined, Icons.calendar_month, 'Calendar'),
+    (Icons.check_circle_outline, Icons.check_circle, 'Tasks'),
+    (Icons.local_fire_department_outlined, Icons.local_fire_department, 'Habits'),
+    (Icons.alarm_outlined, Icons.alarm, 'Alarms'),
+  ];
+
   @override
   Widget build(BuildContext context) {
-    const pages = [TodayScreen(), CalendarScreen(), TasksScreen(), HabitsScreen(), SettingsScreen()];
+    const pages = [TodayScreen(), CalendarScreen(), TasksScreen(), HabitsScreen(), AlarmsScreen()];
     return Scaffold(
       body: IndexedStack(index: _tab, children: pages),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.today_outlined), selectedIcon: Icon(Icons.today), label: 'Today'),
-          NavigationDestination(
-              icon: Icon(Icons.calendar_month_outlined), selectedIcon: Icon(Icons.calendar_month), label: 'Calendar'),
-          NavigationDestination(
-              icon: Icon(Icons.check_circle_outline), selectedIcon: Icon(Icons.check_circle), label: 'Tasks'),
-          NavigationDestination(icon: Icon(Icons.local_fire_department_outlined),
-              selectedIcon: Icon(Icons.local_fire_department), label: 'Habits'),
-          NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings), label: 'Settings'),
-        ],
+      bottomNavigationBar: _NavBar(
+        index: _tab,
+        items: _items,
+        onTap: (i) {
+          if (i != _tab) HapticFeedback.selectionClick();
+          setState(() => _tab = i);
+        },
+      ),
+    );
+  }
+}
+
+/// Compact icon bar with a sliding pill behind the selected tab and its label.
+class _NavBar extends StatelessWidget {
+  const _NavBar({required this.index, required this.items, required this.onTap});
+  final int index;
+  final List<(IconData, IconData, String)> items;
+  final ValueChanged<int> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return Material(
+      color: c.surfaceContainer,
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 58,
+          child: Row(children: [
+            for (var i = 0; i < items.length; i++)
+              Expanded(
+                child: InkResponse(
+                  onTap: () => onTap(i),
+                  radius: 32,
+                  child: Center(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      padding: EdgeInsets.symmetric(horizontal: i == index ? 14 : 10, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: i == index ? c.primaryContainer : Colors.transparent,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(i == index ? items[i].$2 : items[i].$1,
+                            size: 22, color: i == index ? c.onPrimaryContainer : c.onSurfaceVariant),
+                        AnimatedSize(
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOutCubic,
+                          child: i == index
+                              ? Padding(
+                                  padding: const EdgeInsets.only(left: 6),
+                                  child: Text(items[i].$3,
+                                      maxLines: 1,
+                                      style: TextStyle(
+                                          fontSize: 12.5, fontWeight: FontWeight.w600, color: c.onPrimaryContainer)),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+          ]),
+        ),
       ),
     );
   }

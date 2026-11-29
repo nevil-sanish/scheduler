@@ -3,13 +3,27 @@ import 'package:sqflite/sqflite.dart';
 
 import 'models.dart';
 
+const _alarmsTable = '''CREATE TABLE IF NOT EXISTS alarms(
+  id TEXT PRIMARY KEY, minutes INTEGER NOT NULL, label TEXT, days TEXT,
+  enabled INTEGER NOT NULL, ringtone TEXT, ringtone_name TEXT, volume REAL NOT NULL,
+  vibrate INTEGER NOT NULL, math INTEGER NOT NULL, snooze INTEGER NOT NULL)''';
+
 class AppDb {
   AppDb._(this.db);
   final Database db;
 
-  static Future<AppDb> open({String? path}) async {
-    final file = path ?? p.join(await getDatabasesPath(), 'scheduler.db');
-    final db = await openDatabase(file, version: 4, onUpgrade: (db, from, _) async {
+  static Future<AppDb> open({String? path, String name = 'scheduler.db'}) async {
+    final file = path ?? p.join(await getDatabasesPath(), name);
+    final db = await openDatabase(file, version: 5, onUpgrade: (db, from, _) async {
+      if (from < 5) {
+        await db.execute('ALTER TABLE items ADD COLUMN birthday INTEGER NOT NULL DEFAULT 0');
+        await db.execute(_alarmsTable);
+        // Full re-pull so birthday events get tagged.
+        await db.execute("UPDATE calendars SET sync_token = NULL WHERE kind = 'events'");
+        // Takeover is now opt-in; before, every item had it on by default.
+        await db.execute('UPDATE items SET takeover = 0');
+        await db.execute('UPDATE habits SET takeover = 0');
+      }
       if (from < 4) {
         // Re-pull task lists so tasks without a due date get the no-date marker.
         await db.execute("UPDATE calendars SET last_sync = NULL WHERE kind = 'tasks'");
@@ -35,7 +49,8 @@ class AppDb {
         start INTEGER NOT NULL, "end" INTEGER NOT NULL, all_day INTEGER NOT NULL,
         rrule TEXT, reminders TEXT, takeover INTEGER NOT NULL, done INTEGER NOT NULL,
         google_id TEXT, dirty INTEGER NOT NULL, deleted INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL, exdates TEXT)''');
+        updated_at INTEGER NOT NULL, exdates TEXT, birthday INTEGER NOT NULL DEFAULT 0)''');
+      await db.execute(_alarmsTable);
       await db.execute('CREATE INDEX items_cal ON items(calendar_id)');
       await db.execute('CREATE INDEX items_google ON items(google_id)');
       // Per-occurrence completion for recurring tasks.
@@ -107,6 +122,14 @@ class AppDb {
     await db.delete('habit_log', where: 'habit_id = ?', whereArgs: [id]);
     await db.delete('habits', where: 'id = ?', whereArgs: [id]);
   }
+
+  Future<List<Alarm>> alarms() async =>
+      (await db.query('alarms', orderBy: 'minutes')).map(Alarm.fromMap).toList();
+
+  Future<void> saveAlarm(Alarm a) =>
+      db.insert('alarms', a.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
+
+  Future<void> deleteAlarm(String id) => db.delete('alarms', where: 'id = ?', whereArgs: [id]);
 
   /// habitId -> (dayKey -> count)
   Future<Map<String, Map<int, int>>> habitLogs() async {

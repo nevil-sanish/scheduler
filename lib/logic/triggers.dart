@@ -11,6 +11,7 @@ class Trigger {
     required this.body,
     required this.payload,
     required this.takeover,
+    this.alarm,
   });
   final int id;
   final DateTime at;
@@ -20,6 +21,9 @@ class Trigger {
   /// `item:<id>:<occurrenceStartMs>` or `habit:<id>:<dayKey>`.
   final String payload;
   final bool takeover;
+
+  /// Set for clock alarms: they ring with their own sound until dismissed.
+  final Alarm? alarm;
 }
 
 /// Android caps pending alarms per app (~500), so only the nearest [limit]

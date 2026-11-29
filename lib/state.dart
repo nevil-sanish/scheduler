@@ -224,6 +224,12 @@ class AppState extends ChangeNotifier {
       id: _uuid.v4(), name: '', color: calendarPalette[calendars.length % calendarPalette.length], kind: kind);
 
   /// Removes the calendar and its items from this phone only; the Google copy is kept.
+  /// Deletes a task list here and, when it came from Google, in Google Tasks too.
+  Future<void> deleteTaskList(SubCalendar c) async {
+    if (c.googleId != null) await GoogleSync.instance.deleteTaskList(c.googleId!);
+    await deleteCalendar(c);
+  }
+
   Future<void> deleteCalendar(SubCalendar c) async {
     if (c.googleId != null) await GoogleSync.ignoreRemote(c.googleId!);
     await db.deleteCalendar(c.id);

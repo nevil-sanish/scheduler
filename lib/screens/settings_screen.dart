@@ -253,10 +253,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 ],
               ),
               if (exists && c.googleId != null)
-                const Padding(
-                  padding: EdgeInsets.only(top: 12),
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
                   child: Text(
-                    'Renaming and deleting only change this phone; the Google copy stays.',
+                    c.kind == CalendarKind.tasks
+                        ? 'Renaming only changes this phone. Deleting also deletes the list in Google Tasks.'
+                        : 'Renaming and deleting only change this phone; the Google copy stays.',
                     style: TextStyle(fontSize: 12),
                   ),
                 ),
@@ -266,8 +268,21 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             if (exists)
               TextButton(
                 onPressed: () async {
-                  if (await confirm(d, 'Delete "${c.name}"?', 'Its items are removed from this phone.')) {
-                    await s.deleteCalendar(c);
+                  final list = c.kind == CalendarKind.tasks;
+                  if (await confirm(
+                      d,
+                      'Delete "${c.name}"?',
+                      list && c.googleId != null
+                          ? 'The list and its tasks are deleted here and in Google Tasks.'
+                          : 'Its items are removed from this phone.')) {
+                    try {
+                      list ? await s.deleteTaskList(c) : await s.deleteCalendar(c);
+                    } catch (e) {
+                      if (d.mounted) {
+                        ScaffoldMessenger.of(d).showSnackBar(SnackBar(content: Text('Could not delete: $e')));
+                      }
+                      return;
+                    }
                     if (d.mounted) Navigator.pop(d);
                   }
                 },

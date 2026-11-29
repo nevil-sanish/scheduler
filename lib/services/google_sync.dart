@@ -101,6 +101,17 @@ class GoogleSync {
     return auth?.authClient(scopes: scopes);
   }
 
+  /// Deletes a task list and its tasks in Google Tasks.
+  Future<void> deleteTaskList(String googleId) async {
+    final client = await _client(interactive: true);
+    if (client == null) throw 'Not signed in to Google';
+    try {
+      await gtasks.TasksApi(client).tasklists.delete(googleId);
+    } finally {
+      client.close();
+    }
+  }
+
   Future<SyncReport> sync(AppDb db, {bool interactive = false}) async {
     final report = SyncReport();
     final client = await _client(interactive: interactive);

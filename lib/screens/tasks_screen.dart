@@ -52,6 +52,15 @@ class TasksScreen extends StatelessWidget {
               icon: const Icon(Icons.swap_vert),
               onPressed: () => _reorder(context, lists),
             ),
+            Builder(
+              builder: (c) => PopupMenuButton<String>(
+                tooltip: 'List options',
+                onSelected: (_) => _deleteList(c, lists[DefaultTabController.of(c).index]),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'delete', child: Text('Delete this list')),
+                ],
+              ),
+            ),
             const AccountButton(),
           ],
           bottom: TabBar(
@@ -89,6 +98,29 @@ class TasksScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+Future<void> _deleteList(BuildContext context, SubCalendar list) async {
+  final s = context.read<AppState>();
+  if (s.taskCalendars.length <= 1) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('You need at least one task list.')));
+    return;
+  }
+  final n = s.items.where((i) => i.calendarId == list.id && !i.deleted).length;
+  final ok = await confirm(
+    context,
+    'Delete "${list.name}"?',
+    '${n == 0 ? 'The list' : 'The list and its $n tasks'} will be deleted'
+        '${list.googleId != null ? ' here and in Google Tasks' : ''}. This cannot be undone.',
+  );
+  if (!ok || !context.mounted) return;
+  try {
+    await s.deleteTaskList(list);
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not delete the list: $e')));
+    }
   }
 }
 

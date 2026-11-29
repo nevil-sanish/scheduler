@@ -4,7 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'onboarding.dart';
 
-const appVersion = '1.0.0';
+const appVersion = '1.1.0';
 const buyMeACoffee = 'https://buymeacoffee.com/nevilsanish';
 const upiId = 'nevilsanish@oksbi';
 final upiLink =

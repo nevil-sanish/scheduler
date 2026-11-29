@@ -1,19 +1,21 @@
-# Scheduler
+# Agentic Scheduler
 
-An Android app (Flutter) for events, tasks and habits. When a reminder fires, the app takes over the screen and shows what starts now plus everything still open today.
+Calendar + Tasks + Habits + Alarms. An Android app (Flutter) with two-way Google Calendar and Google Tasks sync and an assistant that can do anything you can do by hand.
 
 ## Features
 
-- **Events and tasks** with the same fields Google Calendar uses: title, description, location, start and end date/time, all-day, repeat (daily, weekly on chosen days, monthly, yearly, every N, until a date or N times), and several reminders each.
-- **Sub-calendars and task lists**, each with its own colour, shown or hidden from the calendar views.
-- **Month, week and day views** in a Google Calendar style ([calendar_view](https://pub.dev/packages/calendar_view), MIT). The side drawer switches views and shows every calendar, including read-only ones such as Birthdays and holidays, plus task lists.
-- **Today** shows only today's events, tasks and habits.
-- **Tasks** in a Google Tasks style: list chips, quick add, and a collapsible Completed section.
-- **Assistant** on the Today page: talk or type, and it answers out loud in English. It reads your schedule and can create events, tasks and habits, reschedule, complete and delete (it asks first). It uses Gemini with your own API key, which you add under **Settings → Assistant** and which is stored encrypted on the phone.
-- **Screen takeover with an alarm**: Done, Snooze 5/10/30, and Reschedule. A one-off item moves to the new time. For a repeating item, you get reminded again at the new time.
-- **Google sign-in, plus sync with Google Calendar and Google Tasks** in both directions.
-- **Habits synced to Google** as one repeating event per habit in a Google calendar named **Habits**. That calendar is hidden in the app because habits already show on their own.
-- **Habit tracker**: which days a habit is due, times per day, a daily reminder, current and best streak, the 30-day completion rate, and an 18-week history grid you can tap to edit.
+- **Introduction** on first launch: what the app does, Google sign-in, permissions (notifications, display over other apps, battery, exact alarms) and an optional Gemini key.
+- **Calendar** in a Google Calendar style: day, week and month views; every all-day event shown above the hours without scrolling; drawer with each calendar plus single **Tasks**, **Birthdays** and **Holidays** switches and Refresh.
+- **Tasks** in a Google Tasks style: one tab per list (reorderable), tasks with or without a date, collapsible Completed.
+- **Today**: big counts of events left, open tasks and habits left, the next event and its time, and the next alarm.
+- **Habits**: chosen days, times per day, reminders, streaks and a GitHub-style heatmap. Synced to Google as repeating events in a calendar named **Habits**.
+- **Alarms**: any number, ringtone, volume, repeat days, vibration, snooze 5 or 10 minutes, and an optional sum to solve to turn off.
+- **Reminders**: quiet notifications by default. A full-screen reminder (Done/Dismiss, Reschedule, Snooze 5/10) only for items you turn it on for.
+- **Assistant**: type or speak. It can read the schedule and create, change, complete or delete events, tasks, habits and alarms, log habits, show or hide calendars and sync. It uses Gemini with your own API key, stored encrypted on the phone.
+- **Several Google accounts**: each has its own data; swipe the account picture at the top to switch.
+- **About**: developer, Buy Me a Coffee and UPI, GitHub, Privacy Policy, Terms, Refund policy (7 days) and licenses. The same texts are in `assets/legal/` and on the website in `docs/`.
+
+Publishing steps and every Play Console answer are in [PLAY_STORE.md](PLAY_STORE.md).
 
 ## Google setup
 
@@ -30,6 +32,8 @@ flutter build apk --debug --dart-define-from-file=env.json
 flutter run --dart-define-from-file=env.json
 # release (needs android/key.properties and the keystore in ~/.scheduler)
 flutter build apk --release --dart-define-from-file=env.json
+# Play Store upload
+flutter build appbundle --release --dart-define-from-file=env.json
 ```
 
 ## Permissions for the takeover

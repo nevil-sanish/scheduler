@@ -110,6 +110,9 @@ class Item {
   DateTime updatedAt;
 
   Duration get duration => end.difference(start);
+
+  /// A Google task without a due date; kept off the calendar and Today.
+  bool get undated => type == ItemType.task && start.year <= noDueDate.year;
   bool get isRecurring => rrule != null && rrule!.isNotEmpty;
 
   Map<String, Object?> toMap() => {
@@ -225,6 +228,9 @@ class Habit {
         createdAt: _date(m['created_at']),
       );
 }
+
+/// Stand-in start for tasks that have no due date.
+final noDueDate = DateTime(1970);
 
 /// yyyymmdd key for a local calendar day.
 int dayKey(DateTime d) => d.year * 10000 + d.month * 100 + d.day;

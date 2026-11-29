@@ -55,6 +55,18 @@ void main() {
       expect(o.map((x) => x.start.day).toList(), [1, 3]);
     });
 
+    test('Google rule parts (WKST, date-only UNTIL) parse and stay on their dates', () {
+      final i = _item(rrule: 'FREQ=YEARLY;WKST=SU;UNTIL=20300101', start: DateTime(2023, 6, 21))..allDay = true;
+      expect(occurrencesIn(i, DateTime(2026, 11, 29), DateTime(2026, 11, 30)), isEmpty);
+      expect(occurrencesIn(i, DateTime(2026, 1, 1), DateTime(2027, 1, 1)).map((o) => o.start),
+          [DateTime(2026, 6, 21)]);
+    });
+
+    test('unreadable rule shows once, not every day', () {
+      final i = _item(rrule: 'FREQ=NONSENSE', start: DateTime(2023, 6, 21));
+      expect(occurrencesIn(i, DateTime(2026, 11, 29), DateTime(2026, 11, 30)), isEmpty);
+    });
+
     test('describeRule', () {
       expect(describeRule(null), 'Does not repeat');
       expect(describeRule('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO'), 'Every 2 weeks on MO');

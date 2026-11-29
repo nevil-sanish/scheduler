@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'db.dart';
-import 'models.dart';
 import 'screens/calendar_screen.dart';
 import 'screens/habits_screen.dart';
 import 'screens/settings_screen.dart';
@@ -34,11 +33,13 @@ class SchedulerApp extends StatelessWidget {
         colorScheme: scheme,
         useMaterial3: true,
         scaffoldBackgroundColor: scheme.surface,
+        extensions: _calendarThemes(scheme),
         appBarTheme: AppBarTheme(
           backgroundColor: scheme.surface,
           surfaceTintColor: Colors.transparent,
           centerTitle: false,
-          titleTextStyle: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: scheme.onSurface),
+          toolbarHeight: 52,
+          titleTextStyle: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: scheme.onSurface),
         ),
         cardTheme: CardThemeData(
           elevation: 0,
@@ -54,13 +55,15 @@ class SchedulerApp extends StatelessWidget {
         navigationBarTheme: NavigationBarThemeData(
           backgroundColor: scheme.surfaceContainer,
           indicatorColor: scheme.primaryContainer,
-          labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
+          // Icons only, short bar: leaves the screen to the content.
+          height: 56,
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
         ),
         snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
       );
     }
-    return CalendarControllerProvider<Occurrence>(
-      controller: EventController<Occurrence>(),
+    return CalendarControllerProvider<Object?>(
+      controller: EventController<Object?>(),
       child: MaterialApp(
         title: 'Scheduler',
         debugShowCheckedModeBanner: false,
@@ -139,4 +142,65 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+/// calendar_view reads its colours from these theme extensions; its defaults are pink.
+List<ThemeExtension> _calendarThemes(ColorScheme c) {
+  final line = c.outlineVariant.withValues(alpha: 0.35);
+  return [
+    MonthViewThemeData(
+      cellInMonthColor: c.surface,
+      cellNotInMonthColor: c.surfaceContainerLow,
+      cellTextColor: c.onSurface,
+      cellBorderColor: line,
+      weekDayTileColor: c.surface,
+      weekDayTextColor: c.onSurfaceVariant,
+      weekDayBorderColor: Colors.transparent,
+      headerIconColor: c.onSurface,
+      headerTextColor: c.onSurface,
+      headerBackgroundColor: c.surface,
+      cellHighlightColor: c.primary,
+    ),
+    WeekViewThemeData(
+      weekDayTileColor: c.surface,
+      weekDayTextColor: c.onSurface,
+      hourLineColor: line,
+      halfHourLineColor: Colors.transparent,
+      quarterHourLineColor: Colors.transparent,
+      liveIndicatorColor: c.error,
+      pageBackgroundColor: c.surface,
+      headerIconColor: c.onSurface,
+      headerTextColor: c.onSurface,
+      headerBackgroundColor: c.surface,
+      timelineTextColor: c.onSurfaceVariant,
+      borderColor: line,
+      verticalLinesColor: line,
+    ),
+    DayViewThemeData(
+      hourLineColor: line,
+      halfHourLineColor: Colors.transparent,
+      quarterHourLineColor: Colors.transparent,
+      pageBackgroundColor: c.surface,
+      liveIndicatorColor: c.error,
+      headerIconColor: c.onSurface,
+      headerTextColor: c.onSurface,
+      headerBackgroundColor: c.surface,
+      timelineTextColor: c.onSurfaceVariant,
+    ),
+    MultiDayViewThemeData(
+      multiDayTileColor: c.surface,
+      multiDayTextColor: c.onSurface,
+      hourLineColor: line,
+      halfHourLineColor: Colors.transparent,
+      quarterHourLineColor: Colors.transparent,
+      liveIndicatorColor: c.error,
+      pageBackgroundColor: c.surface,
+      headerIconColor: c.onSurface,
+      headerTextColor: c.onSurface,
+      headerBackgroundColor: c.surface,
+      timelineTextColor: c.onSurfaceVariant,
+      borderColor: line,
+      verticalLinesColor: line,
+    ),
+  ];
 }

@@ -465,7 +465,7 @@ class GoogleSync {
   gtasks.Task _toTask(Item i) => gtasks.Task(
         title: i.title,
         notes: i.description,
-        due: DateTime.utc(i.start.year, i.start.month, i.start.day).toIso8601String(),
+        due: i.undated ? null : DateTime.utc(i.start.year, i.start.month, i.start.day).toIso8601String(),
         status: i.done ? 'completed' : 'needsAction',
       );
 
@@ -520,10 +520,10 @@ class GoogleSync {
         }
         if (existing != null && existing.dirty) continue;
         final due = DateTime.tryParse(t.due ?? '');
-        final keepTime = existing != null && !existing.allDay;
+        final keepTime = existing != null && !existing.allDay && !existing.undated;
         final dur = existing?.duration ?? Duration.zero;
         final start = due == null
-            ? (existing?.start ?? DateTime.now())
+            ? noDueDate
             : DateTime(due.year, due.month, due.day,
                 keepTime ? existing.start.hour : 9, keepTime ? existing.start.minute : 0);
         final item = existing ?? Item(
@@ -539,7 +539,7 @@ class GoogleSync {
           ..title = t.title ?? '(No title)'
           ..description = t.notes ?? ''
           ..start = start
-          ..end = start.add(dur)
+          ..end = due == null ? start : start.add(dur)
           ..done = t.status == 'completed'
           ..googleId = t.id
           ..dirty = false

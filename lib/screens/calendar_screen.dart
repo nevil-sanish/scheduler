@@ -26,13 +26,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
   /// swiping updates the title and loaded range without rebuilding the view.
   late DateTime _shown = _focus;
 
-  late EventController<Occurrence> _controller;
+  late EventController<Object?> _controller;
   (int, int, int)? _builtFor;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _controller = CalendarControllerProvider.of<Occurrence>(context).controller;
+    _controller = CalendarControllerProvider.of<Object?>(context).controller;
   }
 
   /// Feeds the shared controller with occurrences around the visible month,
@@ -46,7 +46,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     _controller.clear();
     _controller.addAll([
       for (final o in s.occurrences(from, to))
-        CalendarEventData<Occurrence>(
+        CalendarEventData<Object?>(
           title: o.item.title,
           description: o.item.description,
           date: o.start,
@@ -69,15 +69,15 @@ class _CalendarScreenState extends State<CalendarScreen> {
         _jump++;
       });
 
-  void _openEvents(List<CalendarEventData<Occurrence>> evs, DateTime _) {
-    final o = evs.firstOrNull?.event;
+  void _openEvents(List<CalendarEventData<Object?>> evs, DateTime _) {
+    final o = evs.firstOrNull?.event as Occurrence?;
     if (o != null) openEditor(context, o.item);
   }
 
   void _newAt(DateTime start) =>
       openEditor(context, context.read<AppState>().newItem(ItemType.event, start));
 
-  Widget _eventTile(DateTime _, List<CalendarEventData<Occurrence>> evs, Rect _, DateTime _, DateTime _) {
+  Widget _eventTile(DateTime _, List<CalendarEventData<Object?>> evs, Rect _, DateTime _, DateTime _) {
     final e = evs.first;
     final dark = ThemeData.estimateBrightnessForColor(e.color) == Brightness.dark;
     return Container(
@@ -101,39 +101,51 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final today = dateOnly(DateTime.now());
     final key = ValueKey('$_view$_focus$_jump');
 
+    // Compact Google-style header: small weekday letter over the date, today in a filled circle.
     Widget dayHeader(DateTime d) {
       final isToday = d == today;
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+      return FittedBox(
+        fit: BoxFit.scaleDown,
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(DateFormat.E().format(d).toUpperCase(),
+          Text(DateFormat.E().format(d).substring(0, 1),
               style: TextStyle(fontSize: 11, color: isToday ? scheme.primary : scheme.onSurfaceVariant)),
-          const SizedBox(height: 2),
-          CircleAvatar(
-            radius: 15,
-            backgroundColor: isToday ? scheme.primary : Colors.transparent,
+          Container(
+            width: 26,
+            height: 26,
+            alignment: Alignment.center,
+            decoration: isToday ? BoxDecoration(color: scheme.primary, shape: BoxShape.circle) : null,
             child: Text('${d.day}',
-                style: TextStyle(fontSize: 15, color: isToday ? scheme.onPrimary : scheme.onSurface)),
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: isToday ? scheme.onPrimary : scheme.onSurface)),
           ),
         ]),
       );
     }
 
     final body = switch (_view) {
-      CalView.month => MonthView<Occurrence>(
+      CalView.month => MonthView<Object?>(
           key: key,
           monthViewStyle: MonthViewStyle(
             initialMonth: _focus,
             useAvailableVerticalSpace: true,
             borderColor: scheme.outlineVariant.withValues(alpha: 0.4),
           ),
-          monthViewBuilders: MonthViewBuilders<Occurrence>(
+          monthViewBuilders: MonthViewBuilders<Object?>(
             headerBuilder: (_) => const SizedBox.shrink(),
+            weekDayBuilder: (i) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(const ['M', 'T', 'W', 'T', 'F', 'S', 'S'][i],
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+            ),
             onCellTap: (_, d) => _goTo(d, view: CalView.day),
-            onEventTap: (e, _) => openEditor(context, e.event!.item),
+            onEventTap: (CalendarEventData<Object?> e, DateTime _) => openEditor(context, (e.event as Occurrence).item),
             onDateLongPress: (d) => _newAt(DateTime(d.year, d.month, d.day, 9)),
             onPageChange: (d, _) => setState(() => _shown = d),
-            cellBuilder: (date, events, isToday, inMonth, hideDays) => _MonthCell(
+            cellBuilder: (DateTime date, List<CalendarEventData<Object?>> events, bool isToday, bool inMonth, bool hideDays) =>
+                _MonthCell(
               date: date,
               events: events,
               isToday: isToday,
@@ -141,10 +153,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
             ),
           ),
         ),
-      CalView.week => WeekView<Occurrence>(
+      CalView.week => WeekView<Object?>(
           key: key,
           initialDay: _focus,
           heightPerMinute: 0.8,
+          weekTitleHeight: 44,
+          timeLineWidth: 52,
+          weekNumberBuilder: (_) => const SizedBox.shrink(),
+          backgroundColor: scheme.surface,
           weekPageHeaderBuilder: (_, _) => const SizedBox.shrink(),
           weekDayBuilder: dayHeader,
           eventTileBuilder: _eventTile,
@@ -154,10 +170,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
           onDateLongPress: _newAt,
           onPageChange: (d, _) => setState(() => _shown = d),
         ),
-      CalView.day => DayView<Occurrence>(
+      CalView.day => DayView<Object?>(
           key: key,
           initialDay: _focus,
           heightPerMinute: 1.0,
+          backgroundColor: scheme.surface,
           dayTitleBuilder: (d) => Align(alignment: Alignment.centerLeft, child: Padding(
             padding: const EdgeInsets.only(left: 12),
             child: dayHeader(d),
@@ -180,6 +197,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
       ),
       appBar: AppBar(
         titleSpacing: 0,
+        toolbarHeight: 48,
+        titleTextStyle: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
         title: Text(DateFormat(_shown.year == today.year ? 'MMMM' : 'MMMM y').format(_shown)),
         actions: [
           if (s.accountEmail != null)
@@ -215,7 +234,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
         ],
       ),
       body: body,
-      floatingActionButton: FloatingActionButton(
+      floatingActionButton: FloatingActionButton.small(
         onPressed: () {
           final now = DateTime.now();
           final base = _view == CalView.month ? now : _shown;
@@ -230,7 +249,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
 class _MonthCell extends StatelessWidget {
   const _MonthCell({required this.date, required this.events, required this.isToday, required this.inMonth});
   final DateTime date;
-  final List<CalendarEventData<Occurrence>> events;
+  final List<CalendarEventData<Object?>> events;
   final bool isToday;
   final bool inMonth;
 

@@ -166,7 +166,7 @@ class _ItemEditorState extends State<ItemEditor> {
           ),
           ListTile(
             leading: const SizedBox(),
-            title: Text(df.format(i.start)),
+            title: Text(i.undated ? 'No date' : df.format(i.start)),
             trailing: i.allDay ? null : Text(tf.format(i.start)),
             onTap: () async {
               final d = await pickDateTime(context, i.start, withTime: !i.allDay);

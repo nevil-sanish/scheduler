@@ -12,16 +12,12 @@ DateTime _local(DateTime d) => DateTime(d.year, d.month, d.day, d.hour, d.minute
 List<Occurrence> occurrencesIn(Item item, DateTime from, DateTime to) {
   if (item.deleted) return const [];
   final dur = item.duration;
-  if (!item.isRecurring) {
+  final rule = item.isRecurring ? _rule(item.rrule!) : null;
+  if (rule == null) {
+    // One-off item, or a rule we cannot read: show it once, at its own date.
     final end = item.end.isAfter(item.start) ? item.end : item.start;
     final overlaps = item.start.isBefore(to) && (end.isAfter(from) || item.start == from);
     return overlaps ? [Occurrence(item, item.start, item.end)] : const [];
-  }
-  final RecurrenceRule rule;
-  try {
-    rule = RecurrenceRule.fromString('RRULE:${item.rrule}');
-  } on FormatException {
-    return [Occurrence(item, item.start, item.end)];
   }
   final start = _floating(item.start);
   // Start the search early enough to catch occurrences that began before [from]
@@ -37,6 +33,23 @@ List<Occurrence> occurrencesIn(Item item, DateTime from, DateTime to) {
       .where((o) => o.end.isAfter(from) || o.start == from)
       .toList();
 }
+
+final _rules = <String, RecurrenceRule?>{};
+
+/// Parses a Google/RFC 5545 rule. The rrule package rejects some parts Google
+/// writes (WKST, date-only UNTIL), so those are normalised first.
+RecurrenceRule? _rule(String raw) => _rules.putIfAbsent(raw, () {
+      final parts = [
+        for (final p in raw.replaceFirst('RRULE:', '').split(';'))
+          if (p.isNotEmpty && !p.startsWith('WKST='))
+            p.startsWith('UNTIL=') && p.length == 14 ? '${p}T235959Z' : p,
+      ];
+      try {
+        return RecurrenceRule.fromString('RRULE:${parts.join(';')}');
+      } on FormatException {
+        return null;
+      }
+    });
 
 /// Human label for the rule types the editor produces.
 String describeRule(String? rrule) {

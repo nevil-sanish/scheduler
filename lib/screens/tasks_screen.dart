@@ -42,7 +42,10 @@ class _TasksScreenState extends State<TasksScreen> {
         occ.add(Occurrence(i, i.start, i.end));
       }
     }
-    occ.sort((a, b) => a.start.compareTo(b.start));
+    // Dated tasks by date, then tasks without a date (as Google Tasks lists them).
+    occ.sort((a, b) => a.item.undated == b.item.undated
+        ? a.start.compareTo(b.start)
+        : (a.item.undated ? 1 : -1));
     final open = occ.where((o) => !s.isOccurrenceDone(o)).toList();
     final done = occ.where(s.isOccurrenceDone).toList().reversed.toList();
 
@@ -226,7 +229,7 @@ class _TaskRow extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(color: scheme.onSurfaceVariant)),
-                if (!done)
+                if (!done && !o.item.undated)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Wrap(spacing: 6, children: [

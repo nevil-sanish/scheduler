@@ -9,7 +9,11 @@ class AppDb {
 
   static Future<AppDb> open({String? path}) async {
     final file = path ?? p.join(await getDatabasesPath(), 'scheduler.db');
-    final db = await openDatabase(file, version: 3, onUpgrade: (db, from, _) async {
+    final db = await openDatabase(file, version: 4, onUpgrade: (db, from, _) async {
+      if (from < 4) {
+        // Re-pull task lists so tasks without a due date get the no-date marker.
+        await db.execute("UPDATE calendars SET last_sync = NULL WHERE kind = 'tasks'");
+      }
       if (from < 3) {
         await db.execute('ALTER TABLE calendars ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0');
         await db.execute('ALTER TABLE habits ADD COLUMN google_event_id TEXT');

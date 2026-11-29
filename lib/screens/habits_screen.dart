@@ -17,30 +17,24 @@ class HabitsScreen extends StatelessWidget {
     final s = context.watch<AppState>();
     final habits = s.habits.where((h) => !h.archived).toList();
     final today = dateOnly(DateTime.now());
-    final days = [for (var i = 4; i >= 0; i--) today.subtract(Duration(days: i))];
+    final doneToday = habits.where((h) => h.isDueOn(today) && s.habitCount(h, today) >= h.targetPerDay).length;
+    final dueToday = habits.where((h) => h.isDueOn(today)).length;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Habits')),
       body: habits.isEmpty
           ? const EmptyHint(Icons.local_fire_department, 'Add a habit to start tracking the days you complete it')
-          : ListView(children: [
+          : ListView(padding: const EdgeInsets.fromLTRB(12, 0, 12, 96), children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
-                child: Row(children: [
-                  const Expanded(child: SizedBox()),
-                  for (final d in days)
-                    SizedBox(
-                      width: 44,
-                      child: Column(children: [
-                        Text(DateFormat.E().format(d), style: Theme.of(context).textTheme.labelSmall),
-                        Text('${d.day}', style: Theme.of(context).textTheme.labelMedium),
-                      ]),
-                    ),
-                ]),
+                padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                child: Text('$doneToday of $dueToday done today',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant)),
               ),
-              for (final h in habits) _HabitWeekRow(h, days: days),
+              for (final h in habits) _HabitCard(h, today: today),
             ]),
       floatingActionButton: FloatingActionButton(
+        tooltip: 'New habit',
         onPressed: () => openHabitEditor(context, s.newHabit()),
         child: const Icon(Icons.add),
       ),
@@ -48,29 +42,48 @@ class HabitsScreen extends StatelessWidget {
   }
 }
 
-class _HabitWeekRow extends StatelessWidget {
-  const _HabitWeekRow(this.h, {required this.days});
+/// Habit name, streak, a check for today and a GitHub-style grid of recent weeks.
+class _HabitCard extends StatelessWidget {
+  const _HabitCard(this.h, {required this.today});
   final Habit h;
-  final List<DateTime> days;
+  final DateTime today;
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final st = s.stats(h);
-    return InkWell(
-      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => HabitDetail(habitId: h.id))),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-        child: Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(h.name, style: TextStyle(color: h.colorValue, fontWeight: FontWeight.w600, fontSize: 16)),
-              Text('🔥 ${st.currentStreak} · best ${st.bestStreak} · ${(st.rate30 * 100).round()}% (30 d)',
-                  style: Theme.of(context).textTheme.bodySmall),
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => HabitDetail(habitId: h.id))),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 6, 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(color: h.colorValue, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(h.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+                  Text('🔥 ${st.currentStreak} day streak · best ${st.bestStreak} · ${(st.rate30 * 100).round()}%',
+                      style: TextStyle(fontSize: 12, color: muted)),
+                ]),
+              ),
+              if (h.isDueOn(today)) _DayCheck(h, today),
             ]),
-          ),
-          for (final d in days) SizedBox(width: 44, child: _DayCheck(h, d)),
-        ]),
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: HabitHeatmap(h, weeks: 20, showLabels: false, maxCell: 14),
+            ),
+          ]),
+        ),
       ),
     );
   }
@@ -148,7 +161,7 @@ class HabitDetail extends StatelessWidget {
         const SizedBox(height: 24),
         Text('History', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
-        _Heatmap(h),
+        HabitHeatmap(h, weeks: 26),
         const SizedBox(height: 8),
         Text('Tap a day to mark it done or undone.', style: Theme.of(context).textTheme.bodySmall),
       ]),
@@ -157,25 +170,28 @@ class HabitDetail extends StatelessWidget {
 }
 
 /// GitHub-style grid: one column per week, newest on the right.
-class _Heatmap extends StatelessWidget {
-  const _Heatmap(this.h);
+class HabitHeatmap extends StatelessWidget {
+  const HabitHeatmap(this.h, {super.key, this.weeks = 18, this.showLabels = true, this.maxCell = 22});
   final Habit h;
+  final int weeks;
+  final bool showLabels;
+  final double maxCell;
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final today = dateOnly(DateTime.now());
-    const weeks = 18;
     final lastMonday = today.subtract(Duration(days: today.weekday - 1));
-    final firstMonday = lastMonday.subtract(const Duration(days: 7 * (weeks - 1)));
+    final firstMonday = lastMonday.subtract(Duration(days: 7 * (weeks - 1)));
     final outline = Theme.of(context).colorScheme.surfaceContainerHighest;
     return LayoutBuilder(builder: (c, box) {
-      final cell = ((box.maxWidth - 24) / weeks).clamp(10.0, 22.0);
+      final cell = ((box.maxWidth - (showLabels ? 20 : 0)) / weeks).clamp(6.0, maxCell);
       return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Column(children: [
-          for (final l in ['M', '', 'W', '', 'F', '', 'S'])
-            SizedBox(height: cell, width: 20, child: Text(l, style: const TextStyle(fontSize: 10))),
-        ]),
+        if (showLabels)
+          Column(children: [
+            for (final l in ['M', '', 'W', '', 'F', '', 'S'])
+              SizedBox(height: cell, width: 20, child: Text(l, style: const TextStyle(fontSize: 10))),
+          ]),
         for (var w = 0; w < weeks; w++)
           Column(children: [
             for (var d = 0; d < 7; d++)
@@ -184,6 +200,7 @@ class _Heatmap extends StatelessWidget {
                 if (day.isAfter(today)) return SizedBox(width: cell, height: cell);
                 final cnt = s.habitCount(h, day);
                 final frac = (cnt / h.targetPerDay).clamp(0.0, 1.0);
+                final due = h.isDueOn(day);
                 return GestureDetector(
                   onTap: () => s.toggleHabit(h, day),
                   child: Tooltip(
@@ -193,7 +210,9 @@ class _Heatmap extends StatelessWidget {
                       height: cell - 2,
                       margin: const EdgeInsets.all(1),
                       decoration: BoxDecoration(
-                        color: frac == 0 ? outline : Color.lerp(outline, h.colorValue, 0.35 + 0.65 * frac),
+                        color: frac == 0
+                            ? (due ? outline : outline.withValues(alpha: 0.4))
+                            : Color.lerp(outline, h.colorValue, 0.35 + 0.65 * frac),
                         borderRadius: BorderRadius.circular(3),
                         border: day == today ? Border.all(color: h.colorValue, width: 1.5) : null,
                       ),

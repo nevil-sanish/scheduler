@@ -22,8 +22,7 @@ class Assistant {
   static Future<String?> apiKey() => _storage.read(key: _keyName);
   static Future<void> setApiKey(String? k) =>
       (k == null || k.trim().isEmpty) ? _storage.delete(key: _keyName) : _storage.write(key: _keyName, value: k.trim());
-  static Future<String> model() async =>
-      (await SharedPreferences.getInstance()).getString(_modelPref) ?? models.first;
+  static Future<String> model() async => (await SharedPreferences.getInstance()).getString(_modelPref) ?? models.first;
   static Future<void> setModel(String m) async => (await SharedPreferences.getInstance()).setString(_modelPref, m);
 
   /// Conversation in Gemini's wire format. Model turns are kept verbatim so
@@ -54,8 +53,8 @@ class Assistant {
     _contents.add({
       'role': 'user',
       'parts': [
-        {'text': text}
-      ]
+        {'text': text},
+      ],
     });
     for (var round = 0; round < 8; round++) {
       final res = await http.post(
@@ -64,12 +63,12 @@ class Assistant {
         body: jsonEncode({
           'systemInstruction': {
             'parts': [
-              {'text': _system()}
-            ]
+              {'text': _system()},
+            ],
           },
           'contents': _contents,
           'tools': [
-            {'functionDeclarations': _tools}
+            {'functionDeclarations': _tools},
           ],
         }),
       );
@@ -79,7 +78,10 @@ class Assistant {
       if (content == null) return ('I could not answer that. Try rephrasing.', false);
       final parts = (content['parts'] as List? ?? const []).cast<Map<String, dynamic>>();
       _contents.add({'role': 'model', 'parts': parts});
-      final calls = [for (final p in parts) if (p['functionCall'] != null) p['functionCall'] as Map<String, dynamic>];
+      final calls = [
+        for (final p in parts)
+          if (p['functionCall'] != null) p['functionCall'] as Map<String, dynamic>,
+      ];
       if (calls.isEmpty) {
         return (parts.map((p) => p['text'] ?? '').join().trim(), true);
       }
@@ -96,8 +98,8 @@ class Assistant {
           'functionResponse': {
             if (c['id'] != null) 'id': c['id'],
             'name': name,
-            'response': {'result': result}
-          }
+            'response': {'result': result},
+          },
         });
       }
       _contents.add({'role': 'user', 'parts': responses});
@@ -108,7 +110,9 @@ class Assistant {
   String _apiError(http.Response r) {
     try {
       final msg = (jsonDecode(r.body)['error']?['message'] as String?) ?? r.reasonPhrase;
-      if (r.statusCode == 400 && (msg ?? '').contains('API key')) return 'Your Gemini API key was rejected. Check it in Settings.';
+      if (r.statusCode == 400 && (msg ?? '').contains('API key')) {
+        return 'Your Gemini API key was rejected. Check it in Settings.';
+      }
       if (r.statusCode == 429) return 'Gemini rate limit reached. Wait a minute and try again.';
       return 'Gemini error ${r.statusCode}: $msg';
     } catch (_) {
@@ -119,9 +123,9 @@ class Assistant {
   String _system() {
     final now = DateTime.now();
     return '''
-You are the assistant inside Scheduler, a calendar, tasks and habits app. Speak English only.
+You are the assistant inside Agentic Scheduler, a calendar, tasks, habits and alarms app. You can do anything the user can do by hand. Speak English only.
 Now is ${DateFormat('EEEE yyyy-MM-dd HH:mm').format(now)} local time (UTC offset ${now.timeZoneOffset.inMinutes} minutes).
-Use the tools to read and change the user's schedule. Never invent item ids: call get_schedule first to find them.
+Use the tools to read and change the user's schedule, habits, alarms and display settings. Never invent ids: call get_schedule, list_habits, list_alarms or list_calendars first to find them.
 Times you send and receive are local, formatted yyyy-MM-ddTHH:mm. For a request like "tomorrow afternoon", pick a sensible time and say which.
 Before deleting anything, ask the user to confirm in the conversation, then delete only after they agree.
 Items on read-only calendars (birthdays, holidays, shared) cannot be changed.
@@ -174,16 +178,17 @@ Your replies are read aloud, so keep them short and plain: one to three sentence
         'type': 'object',
         'properties': {
           'title': {'type': 'string'},
-          'due': {'type': 'string', 'description': 'yyyy-MM-ddTHH:mm or yyyy-MM-dd'},
+          'due': {'type': 'string', 'description': 'yyyy-MM-ddTHH:mm or yyyy-MM-dd; omit for a task with no date'},
           'list_id': {'type': 'string'},
           'description': {'type': 'string'},
         },
-        'required': ['title', 'due'],
+        'required': ['title'],
       },
     },
     {
       'name': 'update_item',
-      'description': 'Change or reschedule an event or task. For a repeating item only the time of day of the whole '
+      'description':
+          'Change or reschedule an event or task. For a repeating item only the time of day of the whole '
           'series can change; one occurrence cannot be moved to another day, so tell the user to do that in the app.',
       'parameters': {
         'type': 'object',
@@ -194,16 +199,24 @@ Your replies are read aloud, so keep them short and plain: one to three sentence
           'end': {'type': 'string', 'description': 'yyyy-MM-ddTHH:mm; if omitted the length is kept'},
           'description': {'type': 'string'},
           'location': {'type': 'string'},
+          'full_screen_reminder': {
+            'type': 'boolean',
+            'description': 'Show the full-screen reminder instead of a notification',
+          },
+          'reminder_minutes': {'type': 'integer', 'description': 'Minutes before start'},
         },
         'required': ['id'],
       },
     },
     {
       'name': 'delete_item',
-      'description': 'Delete an event or task. For a repeating item this deletes the whole series. Only after the user confirmed.',
+      'description':
+          'Delete an event or task. For a repeating item this deletes the whole series. Only after the user confirmed.',
       'parameters': {
         'type': 'object',
-        'properties': {'id': {'type': 'string'}},
+        'properties': {
+          'id': {'type': 'string'},
+        },
         'required': ['id'],
       },
     },
@@ -230,18 +243,175 @@ Your replies are read aloud, so keep them short and plain: one to three sentence
           'weekdays': {
             'type': 'array',
             'items': {'type': 'integer'},
-            'description': 'ISO weekdays 1=Mon..7=Sun; default every day'
+            'description': 'ISO weekdays 1=Mon..7=Sun; default every day',
           },
           'reminder_time': {'type': 'string', 'description': 'HH:mm'},
         },
         'required': ['name'],
       },
     },
+    {
+      'name': 'list_habits',
+      'description': 'List habits with ids, schedule, streak and today\'s progress.',
+      'parameters': {'type': 'object', 'properties': {}},
+    },
+    {
+      'name': 'update_habit',
+      'description': 'Change a habit.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'id': {'type': 'string'},
+          'name': {'type': 'string'},
+          'weekdays': {
+            'type': 'array',
+            'items': {'type': 'integer'},
+            'description': 'ISO weekdays 1=Mon..7=Sun',
+          },
+          'reminder_time': {'type': 'string', 'description': 'HH:mm, or empty to remove'},
+          'target_per_day': {'type': 'integer'},
+          'archived': {'type': 'boolean'},
+          'full_screen_reminder': {'type': 'boolean'},
+        },
+        'required': ['id'],
+      },
+    },
+    {
+      'name': 'delete_habit',
+      'description': 'Delete a habit and its history. Only after the user confirmed.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'id': {'type': 'string'},
+        },
+        'required': ['id'],
+      },
+    },
+    {
+      'name': 'log_habit',
+      'description': 'Set how many times a habit was done on a day (0 to undo, 1 for done).',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'id': {'type': 'string'},
+          'date': {'type': 'string', 'description': 'yyyy-MM-dd; default today'},
+          'count': {'type': 'integer', 'description': 'default target per day'},
+        },
+        'required': ['id'],
+      },
+    },
+    {
+      'name': 'list_alarms',
+      'description': 'List alarms with ids and settings.',
+      'parameters': {'type': 'object', 'properties': {}},
+    },
+    {
+      'name': 'create_alarm',
+      'description': 'Create an alarm.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'time': {'type': 'string', 'description': 'HH:mm, 24-hour'},
+          'label': {'type': 'string'},
+          'days': {
+            'type': 'array',
+            'items': {'type': 'integer'},
+            'description': 'ISO weekdays 1=Mon..7=Sun; empty for once',
+          },
+          'enabled': {'type': 'boolean'},
+          'volume': {'type': 'number', 'description': '0.05 to 1'},
+          'vibrate': {'type': 'boolean'},
+          'math_to_stop': {'type': 'boolean', 'description': 'Require solving a sum to turn it off'},
+          'snooze_minutes': {'type': 'integer', 'description': '5 or 10'},
+        },
+        'required': ['time'],
+      },
+    },
+    {
+      'name': 'update_alarm',
+      'description': 'Change an alarm, or turn it on or off.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'id': {'type': 'string'},
+          'time': {'type': 'string', 'description': 'HH:mm, 24-hour'},
+          'label': {'type': 'string'},
+          'days': {
+            'type': 'array',
+            'items': {'type': 'integer'},
+            'description': 'ISO weekdays 1=Mon..7=Sun; empty for once',
+          },
+          'enabled': {'type': 'boolean'},
+          'volume': {'type': 'number', 'description': '0.05 to 1'},
+          'vibrate': {'type': 'boolean'},
+          'math_to_stop': {'type': 'boolean', 'description': 'Require solving a sum to turn it off'},
+          'snooze_minutes': {'type': 'integer', 'description': '5 or 10'},
+        },
+        'required': ['id'],
+      },
+    },
+    {
+      'name': 'delete_alarm',
+      'description': 'Delete an alarm. Only after the user confirmed.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'id': {'type': 'string'},
+        },
+        'required': ['id'],
+      },
+    },
+    {
+      'name': 'set_display',
+      'description': 'Show or hide calendars, task lists, tasks, birthdays or holidays in the calendar.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'calendar_id': {'type': 'string', 'description': 'Calendar or task list to show or hide'},
+          'visible': {'type': 'boolean', 'description': 'For calendar_id'},
+          'tasks': {'type': 'boolean'},
+          'birthdays': {'type': 'boolean'},
+          'holidays': {'type': 'boolean'},
+        },
+      },
+    },
+    {
+      'name': 'sync_now',
+      'description': 'Sync with Google Calendar and Google Tasks now.',
+      'parameters': {'type': 'object', 'properties': {}},
+    },
   ];
 
   static final _fmt = DateFormat("yyyy-MM-dd'T'HH:mm");
   static DateTime _parse(String s) => DateTime.parse(s.trim().replaceFirst(' ', 'T')).toLocal();
   static bool _dateOnly(String s) => !s.contains('T') && !s.contains(' ');
+
+  static String _hm(int m) => '${(m ~/ 60).toString().padLeft(2, '0')}:${(m % 60).toString().padLeft(2, '0')}';
+
+  static int? _minutes(String t) {
+    final p = t.trim().split(':');
+    if (p.length != 2) return null;
+    return int.parse(p[0]) * 60 + int.parse(p[1]);
+  }
+
+  Habit _habit(String id) {
+    final h = state.habits.where((h) => h.id == id).firstOrNull;
+    if (h == null) throw 'No habit with id $id';
+    return h;
+  }
+
+  Alarm _applyAlarm(Alarm x, Map<String, dynamic> a) {
+    if (a['time'] != null) x.minutes = _minutes(a['time']) ?? x.minutes;
+    if (a['label'] != null) x.label = a['label'];
+    final days = (a['days'] as List?)?.map((e) => (e as num).toInt()).where((d) => d >= 1 && d <= 7).toList();
+    if (days != null) x.days = days..sort();
+    if (a['enabled'] != null) x.enabled = a['enabled'] == true;
+    if (a['volume'] != null) x.volume = (a['volume'] as num).toDouble().clamp(0.05, 1.0);
+    if (a['vibrate'] != null) x.vibrate = a['vibrate'] == true;
+    if (a['math_to_stop'] != null) x.mathTask = a['math_to_stop'] == true;
+    if (a['snooze_minutes'] != null) x.snoozeMinutes = (a['snooze_minutes'] as num).toInt() <= 5 ? 5 : 10;
+    return x;
+  }
 
   Item _find(String id) {
     final i = state.items.where((x) => x.id == id && !x.deleted).firstOrNull;
@@ -276,18 +446,22 @@ Your replies are read aloud, so keep them short and plain: one to three sentence
                 if (o.item.location.isNotEmpty) 'location': o.item.location,
                 'calendar': state.calendar(o.item.calendarId)?.name,
                 if (state.calendar(o.item.calendarId)?.readOnly ?? false) 'read_only': true,
-              }
+              },
           ],
           'habits_due': [
             for (var d = from; d.isBefore(to); d = d.add(const Duration(days: 1)))
               for (final h in state.habits.where((h) => !h.archived && h.isDueOn(d)))
-                {'date': DateFormat('yyyy-MM-dd').format(d), 'name': h.name, 'done': state.habitCount(h, d) >= h.targetPerDay}
+                {
+                  'date': DateFormat('yyyy-MM-dd').format(d),
+                  'name': h.name,
+                  'done': state.habitCount(h, d) >= h.targetPerDay,
+                },
           ],
         };
       case 'list_calendars':
         return [
           for (final c in state.calendars)
-            {'id': c.id, 'name': c.name, 'kind': c.kind.name, 'writable': !c.readOnly, 'visible': c.visible}
+            {'id': c.id, 'name': c.name, 'kind': c.kind.name, 'writable': !c.readOnly, 'visible': c.visible},
         ];
       case 'create_event':
         final allDay = a['all_day'] == true || _dateOnly(a['start']);
@@ -307,11 +481,26 @@ Your replies are read aloud, so keep them short and plain: one to three sentence
         await state.saveItem(i);
         return {'id': i.id, 'created': true};
       case 'create_task':
-        final due = _parse(a['due']);
-        final i = state.newItem(ItemType.task, _dateOnly(a['due']) ? DateTime(due.year, due.month, due.day, 9) : due)
-          ..calendarId = _writable(a['list_id'], CalendarKind.tasks)
-          ..title = a['title']
-          ..description = a['description'] ?? '';
+        final raw = a['due'] as String?;
+        final due = raw == null || raw.trim().isEmpty ? null : _parse(raw);
+        final i =
+            state.newItem(
+                ItemType.task,
+                due == null
+                    ? noDueDate
+                    : _dateOnly(raw!)
+                    ? DateTime(due.year, due.month, due.day, 9)
+                    : due,
+              )
+              ..calendarId = _writable(a['list_id'], CalendarKind.tasks)
+              ..title = a['title']
+              ..description = a['description'] ?? '';
+        if (due == null) {
+          i
+            ..allDay = true
+            ..end = i.start
+            ..rrule = null;
+        }
         await state.saveItem(i);
         return {'id': i.id, 'created': true};
       case 'update_item':
@@ -328,6 +517,8 @@ Your replies are read aloud, so keep them short and plain: one to three sentence
         }
         if (a['end'] != null && !i.isRecurring) i.end = _parse(a['end']);
         if (i.type == ItemType.task) i.end = i.start;
+        if (a['full_screen_reminder'] != null) i.takeover = a['full_screen_reminder'] == true;
+        if (a['reminder_minutes'] != null) i.reminders = [(a['reminder_minutes'] as num).toInt()];
         await state.saveItem(i);
         return {'updated': true};
       case 'delete_item':
@@ -356,6 +547,83 @@ Your replies are read aloud, so keep them short and plain: one to three sentence
         }
         await state.saveHabit(h);
         return {'id': h.id, 'created': true};
+      case 'list_habits':
+        final today = dateOnly(DateTime.now());
+        return [
+          for (final h in state.habits)
+            {
+              'id': h.id,
+              'name': h.name,
+              'weekdays': h.weekdays,
+              'target_per_day': h.targetPerDay,
+              if (h.reminderMinutes != null) 'reminder_time': _hm(h.reminderMinutes!),
+              'archived': h.archived,
+              'full_screen_reminder': h.takeover,
+              'today': state.habitCount(h, today),
+              'streak': state.stats(h).currentStreak,
+            },
+        ];
+      case 'update_habit':
+        final h = _habit(a['id']);
+        if (a['name'] != null) h.name = a['name'];
+        final days = (a['weekdays'] as List?)?.map((e) => (e as num).toInt()).where((d) => d >= 1 && d <= 7).toList();
+        if (days != null && days.isNotEmpty) h.weekdays = days;
+        if (a['reminder_time'] != null) h.reminderMinutes = _minutes(a['reminder_time']);
+        if (a['target_per_day'] != null) h.targetPerDay = (a['target_per_day'] as num).toInt().clamp(1, 99);
+        if (a['archived'] != null) h.archived = a['archived'] == true;
+        if (a['full_screen_reminder'] != null) h.takeover = a['full_screen_reminder'] == true;
+        await state.saveHabit(h);
+        return {'updated': true};
+      case 'delete_habit':
+        await state.deleteHabit(_habit(a['id']));
+        return {'deleted': true};
+      case 'log_habit':
+        final h = _habit(a['id']);
+        final d = a['date'] == null ? dateOnly(DateTime.now()) : dateOnly(_parse(a['date']));
+        final c = (a['count'] as num?)?.toInt() ?? h.targetPerDay;
+        await state.setHabitCount(h, d, c);
+        return {'count': c};
+      case 'list_alarms':
+        return [
+          for (final x in state.alarms)
+            {
+              'id': x.id,
+              'time': _hm(x.minutes),
+              'label': x.label,
+              'days': x.days,
+              'enabled': x.enabled,
+              'volume': x.volume,
+              'vibrate': x.vibrate,
+              'math_to_stop': x.mathTask,
+              'snooze_minutes': x.snoozeMinutes,
+              'sound': x.ringtoneName,
+            },
+        ];
+      case 'create_alarm':
+        final x = _applyAlarm(state.newAlarm(), a);
+        await state.saveAlarm(x);
+        return {'id': x.id, 'created': true};
+      case 'update_alarm':
+        final x = state.alarms.where((x) => x.id == a['id']).firstOrNull;
+        if (x == null) throw 'No alarm with id ${a['id']}';
+        await state.saveAlarm(_applyAlarm(x, a));
+        return {'updated': true};
+      case 'delete_alarm':
+        final x = state.alarms.where((x) => x.id == a['id']).firstOrNull;
+        if (x == null) throw 'No alarm with id ${a['id']}';
+        await state.deleteAlarm(x);
+        return {'deleted': true};
+      case 'set_display':
+        if (a['calendar_id'] != null) {
+          final c = state.calendar(a['calendar_id']);
+          if (c == null) throw 'No calendar with id ${a['calendar_id']}';
+          await state.saveCalendar(c..visible = a['visible'] != false);
+        }
+        await state.setDisplay(birthdays: a['birthdays'], holidays: a['holidays'], tasks: a['tasks']);
+        return {'updated': true};
+      case 'sync_now':
+        await state.sync(interactive: false);
+        return {'synced': true};
     }
     throw 'Unknown tool $name';
   }

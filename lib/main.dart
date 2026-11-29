@@ -194,6 +194,7 @@ class _NavBar extends StatelessWidget {
           child: Row(children: [
             for (var i = 0; i < items.length; i++)
               Expanded(
+                flex: i == index ? 2 : 1,
                 child: InkResponse(
                   onTap: () => onTap(i),
                   radius: 32,
@@ -217,6 +218,8 @@ class _NavBar extends StatelessWidget {
                                   padding: const EdgeInsets.only(left: 6),
                                   child: Text(items[i].$3,
                                       maxLines: 1,
+                                      softWrap: false,
+                                      overflow: TextOverflow.fade,
                                       style: TextStyle(
                                           fontSize: 12.5, fontWeight: FontWeight.w600, color: c.onPrimaryContainer)),
                                 )

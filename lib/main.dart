@@ -5,7 +5,7 @@ import 'package:provider/provider.dart';
 
 import 'db.dart';
 import 'screens/calendar_screen.dart';
-import 'screens/permissions.dart';
+import 'screens/onboarding.dart';
 import 'screens/habits_screen.dart';
 import 'screens/alarms_screen.dart';
 import 'screens/takeover_screen.dart';
@@ -100,7 +100,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _onState();
-      maybeShowFirstRunPermissions(context);
+      maybeShowOnboarding(context);
     });
   }
 

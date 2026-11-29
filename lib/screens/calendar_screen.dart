@@ -77,6 +77,35 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   void _newAt(DateTime start) => openEditor(context, context.read<AppState>().newItem(ItemType.event, start));
 
+  // All-day events stacked as slim bars, every one shown, no inner scrolling (like Google Calendar).
+  Widget _allDay(List<CalendarEventData<Object?>> evs, {bool compact = false}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final e in evs)
+            GestureDetector(
+              onTap: () => _openEvents([e], e.date),
+              child: Container(
+                height: compact ? 18 : 24,
+                margin: EdgeInsets.symmetric(horizontal: compact ? 1 : 0, vertical: 1),
+                padding: EdgeInsets.symmetric(horizontal: compact ? 3 : 8),
+                alignment: Alignment.centerLeft,
+                decoration: BoxDecoration(color: e.color, borderRadius: BorderRadius.circular(4)),
+                child: Text(
+                  e.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.clip,
+                  softWrap: false,
+                  style: TextStyle(
+                    color: e.color.computeLuminance() > 0.5 ? Colors.black87 : Colors.white,
+                    fontSize: compact ? 10 : 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ),
+        ]),
+      );
+
   Widget _eventTile(DateTime _, List<CalendarEventData<Object?>> evs, Rect _, DateTime _, DateTime _) {
     final e = evs.first;
     final dark = ThemeData.estimateBrightnessForColor(e.color) == Brightness.dark;
@@ -174,6 +203,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
         weekPageHeaderBuilder: (_, _) => const SizedBox.shrink(),
         weekDayBuilder: dayHeader,
         eventTileBuilder: _eventTile,
+        fullDayEventBuilder: (evs, _) => _allDay(evs, compact: true),
         showLiveTimeLineInAllDays: true,
         onEventTap: _openEvents,
         onDateTap: _newAt,
@@ -190,6 +220,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
           child: Padding(padding: const EdgeInsets.only(left: 12), child: dayHeader(d)),
         ),
         eventTileBuilder: _eventTile,
+        fullDayEventBuilder: (evs, d) => Padding(
+          padding: const EdgeInsets.only(left: 60, right: 8),
+          child: _allDay(evs),
+        ),
         onEventTap: _openEvents,
         onDateTap: _newAt,
         onDateLongPress: _newAt,

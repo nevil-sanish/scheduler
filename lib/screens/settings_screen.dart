@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import 'about_screen.dart';
 import 'package:provider/provider.dart';
 
 import '../models.dart';
@@ -147,7 +149,14 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
               ),
             ],
           ),
-          header('Assistant'),
+          header('About'),
+        ListTile(
+          leading: const Icon(Icons.info_outline),
+          title: const Text('About, support and legal'),
+          subtitle: const Text('Developer, Buy a coffee, UPI, privacy, terms, refunds'),
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutScreen())),
+        ),
+        header('Assistant'),
           const _AssistantSettings(),
           header('Alarms and screen takeover'),
           ListTile(

@@ -54,7 +54,8 @@ void main() {
     expect(find.text('Bday'), findsOneWidget, reason: 'month chip');
     await t.tap(find.byTooltip('Open navigation menu'));
     await t.pumpAndSettle();
-    expect(find.text('Birthdays'), findsOneWidget);
+    expect(find.text('Birthdays'), findsWidgets);
+    expect(find.text('Holidays'), findsOneWidget);
     await t.tap(find.text('Week'));
     await t.pump(const Duration(milliseconds: 500));
     expect(t.takeException(), isNull);

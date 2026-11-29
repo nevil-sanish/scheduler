@@ -46,36 +46,36 @@ class _CalendarScreenState extends State<CalendarScreen> {
     _controller.clear();
     _controller.addAll([
       for (final o in s.occurrences(from, to))
-        CalendarEventData<Object?>(
-          title: o.item.title,
-          description: o.item.description,
-          date: o.start,
-          endDate: o.item.allDay ? o.end.subtract(const Duration(days: 1)) : o.end,
-          startTime: o.item.allDay ? null : o.start,
-          endTime: o.item.allDay
-              ? null
-              : (o.item.type == ItemType.task || !o.end.isAfter(o.start)
-                  ? o.start.add(const Duration(minutes: 30))
-                  : o.end),
-          color: s.calendar(o.item.calendarId)?.colorValue ?? Colors.blue,
-          event: o,
-        ),
+        if (s.showTasksInCalendar || o.item.type != ItemType.task)
+          CalendarEventData<Object?>(
+            title: o.item.title,
+            description: o.item.description,
+            date: o.start,
+            endDate: o.item.allDay ? o.end.subtract(const Duration(days: 1)) : o.end,
+            startTime: o.item.allDay ? null : o.start,
+            endTime: o.item.allDay
+                ? null
+                : (o.item.type == ItemType.task || !o.end.isAfter(o.start)
+                      ? o.start.add(const Duration(minutes: 30))
+                      : o.end),
+            color: s.calendar(o.item.calendarId)?.colorValue ?? Colors.blue,
+            event: o,
+          ),
     ]);
   }
 
   void _goTo(DateTime d, {CalView? view}) => setState(() {
-        _focus = _shown = dateOnly(d);
-        if (view != null) _view = view;
-        _jump++;
-      });
+    _focus = _shown = dateOnly(d);
+    if (view != null) _view = view;
+    _jump++;
+  });
 
   void _openEvents(List<CalendarEventData<Object?>> evs, DateTime _) {
     final o = evs.firstOrNull?.event as Occurrence?;
     if (o != null) openEditor(context, o.item);
   }
 
-  void _newAt(DateTime start) =>
-      openEditor(context, context.read<AppState>().newItem(ItemType.event, start));
+  void _newAt(DateTime start) => openEditor(context, context.read<AppState>().newItem(ItemType.event, start));
 
   Widget _eventTile(DateTime _, List<CalendarEventData<Object?>> evs, Rect _, DateTime _, DateTime _) {
     final e = evs.first;
@@ -106,85 +106,95 @@ class _CalendarScreenState extends State<CalendarScreen> {
       final isToday = d == today;
       return FittedBox(
         fit: BoxFit.scaleDown,
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(DateFormat.E().format(d).substring(0, 1),
-              style: TextStyle(fontSize: 11, color: isToday ? scheme.primary : scheme.onSurfaceVariant)),
-          Container(
-            width: 26,
-            height: 26,
-            alignment: Alignment.center,
-            decoration: isToday ? BoxDecoration(color: scheme.primary, shape: BoxShape.circle) : null,
-            child: Text('${d.day}',
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              DateFormat.E().format(d).substring(0, 1),
+              style: TextStyle(fontSize: 11, color: isToday ? scheme.primary : scheme.onSurfaceVariant),
+            ),
+            Container(
+              width: 26,
+              height: 26,
+              alignment: Alignment.center,
+              decoration: isToday ? BoxDecoration(color: scheme.primary, shape: BoxShape.circle) : null,
+              child: Text(
+                '${d.day}',
                 style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: isToday ? scheme.onPrimary : scheme.onSurface)),
-          ),
-        ]),
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: isToday ? scheme.onPrimary : scheme.onSurface,
+                ),
+              ),
+            ),
+          ],
+        ),
       );
     }
 
     final body = switch (_view) {
       CalView.month => MonthView<Object?>(
-          key: key,
-          monthViewStyle: MonthViewStyle(
-            initialMonth: _focus,
-            useAvailableVerticalSpace: true,
-            borderColor: scheme.outlineVariant.withValues(alpha: 0.4),
-          ),
-          monthViewBuilders: MonthViewBuilders<Object?>(
-            headerBuilder: (_) => const SizedBox.shrink(),
-            weekDayBuilder: (i) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Text(const ['M', 'T', 'W', 'T', 'F', 'S', 'S'][i],
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-            ),
-            onCellTap: (_, d) => _goTo(d, view: CalView.day),
-            onEventTap: (CalendarEventData<Object?> e, DateTime _) => openEditor(context, (e.event as Occurrence).item),
-            onDateLongPress: (d) => _newAt(DateTime(d.year, d.month, d.day, 9)),
-            onPageChange: (d, _) => setState(() => _shown = d),
-            cellBuilder: (DateTime date, List<CalendarEventData<Object?>> events, bool isToday, bool inMonth, bool hideDays) =>
-                _MonthCell(
-              date: date,
-              events: events,
-              isToday: isToday,
-              inMonth: inMonth,
-            ),
-          ),
+        key: key,
+        monthViewStyle: MonthViewStyle(
+          initialMonth: _focus,
+          useAvailableVerticalSpace: true,
+          borderColor: scheme.outlineVariant.withValues(alpha: 0.4),
         ),
+        monthViewBuilders: MonthViewBuilders<Object?>(
+          headerBuilder: (_) => const SizedBox.shrink(),
+          weekDayBuilder: (i) => Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text(
+              const ['M', 'T', 'W', 'T', 'F', 'S', 'S'][i],
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
+          ),
+          onCellTap: (_, d) => _goTo(d, view: CalView.day),
+          onEventTap: (CalendarEventData<Object?> e, DateTime _) => openEditor(context, (e.event as Occurrence).item),
+          onDateLongPress: (d) => _newAt(DateTime(d.year, d.month, d.day, 9)),
+          onPageChange: (d, _) => setState(() => _shown = d),
+          cellBuilder: (
+            DateTime date,
+            List<CalendarEventData<Object?>> events,
+            bool isToday,
+            bool inMonth,
+            bool hideDays,
+          ) => _MonthCell(date: date, events: events, isToday: isToday, inMonth: inMonth),
+        ),
+      ),
       CalView.week => WeekView<Object?>(
-          key: key,
-          initialDay: _focus,
-          heightPerMinute: 0.8,
-          weekTitleHeight: 44,
-          timeLineWidth: 52,
-          weekNumberBuilder: (_) => const SizedBox.shrink(),
-          backgroundColor: scheme.surface,
-          weekPageHeaderBuilder: (_, _) => const SizedBox.shrink(),
-          weekDayBuilder: dayHeader,
-          eventTileBuilder: _eventTile,
-          showLiveTimeLineInAllDays: true,
-          onEventTap: _openEvents,
-          onDateTap: _newAt,
-          onDateLongPress: _newAt,
-          onPageChange: (d, _) => setState(() => _shown = d),
-        ),
+        key: key,
+        initialDay: _focus,
+        heightPerMinute: 0.8,
+        weekTitleHeight: 44,
+        timeLineWidth: 52,
+        weekNumberBuilder: (_) => const SizedBox.shrink(),
+        backgroundColor: scheme.surface,
+        weekPageHeaderBuilder: (_, _) => const SizedBox.shrink(),
+        weekDayBuilder: dayHeader,
+        eventTileBuilder: _eventTile,
+        showLiveTimeLineInAllDays: true,
+        onEventTap: _openEvents,
+        onDateTap: _newAt,
+        onDateLongPress: _newAt,
+        onPageChange: (d, _) => setState(() => _shown = d),
+      ),
       CalView.day => DayView<Object?>(
-          key: key,
-          initialDay: _focus,
-          heightPerMinute: 1.0,
-          backgroundColor: scheme.surface,
-          dayTitleBuilder: (d) => Align(alignment: Alignment.centerLeft, child: Padding(
-            padding: const EdgeInsets.only(left: 12),
-            child: dayHeader(d),
-          )),
-          eventTileBuilder: _eventTile,
-          onEventTap: _openEvents,
-          onDateTap: _newAt,
-          onDateLongPress: _newAt,
-          onPageChange: (d, _) => setState(() => _shown = d),
+        key: key,
+        initialDay: _focus,
+        heightPerMinute: 1.0,
+        backgroundColor: scheme.surface,
+        dayTitleBuilder: (d) => Align(
+          alignment: Alignment.centerLeft,
+          child: Padding(padding: const EdgeInsets.only(left: 12), child: dayHeader(d)),
         ),
+        eventTileBuilder: _eventTile,
+        onEventTap: _openEvents,
+        onDateTap: _newAt,
+        onDateLongPress: _newAt,
+        onPageChange: (d, _) => setState(() => _shown = d),
+      ),
     };
 
     return Scaffold(
@@ -259,52 +269,64 @@ class _MonthCell extends StatelessWidget {
     return Container(
       color: inMonth ? scheme.surface : scheme.surfaceContainerLow,
       padding: const EdgeInsets.all(2),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Center(
-          child: Container(
-            width: 22,
-            height: 22,
-            alignment: Alignment.center,
-            decoration: isToday ? BoxDecoration(color: scheme.primary, shape: BoxShape.circle) : null,
-            child: Text('${date.day}',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              width: 22,
+              height: 22,
+              alignment: Alignment.center,
+              decoration: isToday ? BoxDecoration(color: scheme.primary, shape: BoxShape.circle) : null,
+              child: Text(
+                '${date.day}',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: isToday ? FontWeight.w700 : FontWeight.w500,
                   color: isToday
                       ? scheme.onPrimary
                       : (inMonth ? scheme.onSurface : scheme.onSurfaceVariant.withValues(alpha: 0.6)),
-                )),
-          ),
-        ),
-        const SizedBox(height: 2),
-        Expanded(
-          child: LayoutBuilder(builder: (c, box) {
-            final fit = (box.maxHeight / 15).floor().clamp(0, 6);
-            final shown = events.length > fit ? (fit - 1).clamp(0, 6) : events.length;
-            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              for (final e in events.take(shown))
-                Container(
-                  height: 14,
-                  margin: const EdgeInsets.only(bottom: 1),
-                  padding: const EdgeInsets.symmetric(horizontal: 3),
-                  decoration: BoxDecoration(color: e.color, borderRadius: BorderRadius.circular(3)),
-                  child: Text(e.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.clip,
-                      style: TextStyle(
-                          fontSize: 10,
-                          height: 1.35,
-                          color: ThemeData.estimateBrightnessForColor(e.color) == Brightness.dark
-                              ? Colors.white
-                              : Colors.black87)),
                 ),
-              if (events.length > shown && fit > 0)
-                Text('+${events.length - shown}',
-                    style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant)),
-            ]);
-          }),
-        ),
-      ]),
+              ),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (c, box) {
+                final fit = (box.maxHeight / 15).floor().clamp(0, 6);
+                final shown = events.length > fit ? (fit - 1).clamp(0, 6) : events.length;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final e in events.take(shown))
+                      Container(
+                        height: 14,
+                        margin: const EdgeInsets.only(bottom: 1),
+                        padding: const EdgeInsets.symmetric(horizontal: 3),
+                        decoration: BoxDecoration(color: e.color, borderRadius: BorderRadius.circular(3)),
+                        child: Text(
+                          e.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.clip,
+                          style: TextStyle(
+                            fontSize: 10,
+                            height: 1.35,
+                            color: ThemeData.estimateBrightnessForColor(e.color) == Brightness.dark
+                                ? Colors.white
+                                : Colors.black87,
+                          ),
+                        ),
+                      ),
+                    if (events.length > shown && fit > 0)
+                      Text('+${events.length - shown}', style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant)),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -319,43 +341,54 @@ class _CalendarDrawer extends StatelessWidget {
     final s = context.watch<AppState>();
     final scheme = Theme.of(context).colorScheme;
     Widget viewTile(CalView v, IconData icon, String label) => Padding(
-          padding: const EdgeInsets.only(right: 12),
-          child: ListTile(
-            leading: Icon(icon),
-            title: Text(label),
-            selected: view == v,
-            selectedTileColor: scheme.primaryContainer,
-            shape: const RoundedRectangleBorder(
-                borderRadius: BorderRadius.horizontal(right: Radius.circular(28))),
-            onTap: () => onView(v),
-          ),
-        );
+      padding: const EdgeInsets.only(right: 12),
+      child: ListTile(
+        leading: Icon(icon),
+        title: Text(label),
+        selected: view == v,
+        selectedTileColor: scheme.primaryContainer,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.horizontal(right: Radius.circular(28))),
+        onTap: () => onView(v),
+      ),
+    );
     Widget group(String title, List<SubCalendar> cals) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 16, 16, 4),
-              child: Text(title, style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600)),
-            ),
-            for (final c in cals)
-              CheckboxListTile(
-                dense: true,
-                controlAffinity: ListTileControlAffinity.leading,
-                activeColor: c.colorValue,
-                side: BorderSide(color: c.colorValue, width: 2),
-                value: c.visible,
-                title: Text(c.name, overflow: TextOverflow.ellipsis),
-                onChanged: (v) => s.saveCalendar(c..visible = v ?? true),
-              ),
-          ],
-        );
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 16, 16, 4),
+          child: Text(
+            title,
+            style: TextStyle(color: scheme.onSurfaceVariant, fontWeight: FontWeight.w600),
+          ),
+        ),
+        for (final c in cals)
+          CheckboxListTile(
+            dense: true,
+            controlAffinity: ListTileControlAffinity.leading,
+            activeColor: c.colorValue,
+            side: BorderSide(color: c.colorValue, width: 2),
+            value: c.visible,
+            title: Text(c.name, overflow: TextOverflow.ellipsis),
+            onChanged: (v) => s.saveCalendar(c..visible = v ?? true),
+          ),
+      ],
+    );
     final mine = s.eventCalendars.where((c) => !c.readOnly).toList();
-    final other = s.eventCalendars.where((c) => c.readOnly).toList();
+    final other = s.eventCalendars.where((c) => c.readOnly && !AppState.isHolidayCalendar(c)).toList();
+    Widget toggle(String label, bool value, Color color, ValueChanged<bool> on) => CheckboxListTile(
+      dense: true,
+      controlAffinity: ListTileControlAffinity.leading,
+      activeColor: color,
+      side: BorderSide(color: color, width: 2),
+      value: value,
+      title: Text(label),
+      onChanged: (v) => on(v ?? true),
+    );
     return NavigationDrawer(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 20, 16, 12),
-          child: Text('Scheduler', style: Theme.of(context).textTheme.titleLarge),
+          child: Text('Agentic Scheduler', style: Theme.of(context).textTheme.titleLarge),
         ),
         viewTile(CalView.day, Icons.view_day_outlined, 'Day'),
         viewTile(CalView.week, Icons.view_week_outlined, 'Week'),
@@ -367,8 +400,22 @@ class _CalendarDrawer extends StatelessWidget {
             child: Text(s.accountEmail!, style: Theme.of(context).textTheme.labelLarge),
           ),
         if (mine.isNotEmpty) group('My calendars', mine),
+        toggle('Tasks', s.showTasksInCalendar, Colors.blue, (v) => s.setDisplay(tasks: v)),
+        toggle('Birthdays', s.showBirthdays, Colors.teal, (v) => s.setDisplay(birthdays: v)),
+        toggle('Holidays', s.showHolidays, Colors.green, (v) => s.setDisplay(holidays: v)),
         if (other.isNotEmpty) group('Other calendars', other),
-        group('Task lists', s.taskCalendars),
+        const Divider(indent: 24, endIndent: 24),
+        ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+          leading: const Icon(Icons.refresh),
+          title: const Text('Refresh'),
+          onTap: s.syncing
+              ? null
+              : () {
+                  Navigator.pop(context);
+                  s.sync(interactive: true);
+                },
+        ),
         const SizedBox(height: 24),
       ],
     );

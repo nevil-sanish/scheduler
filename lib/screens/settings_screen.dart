@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models.dart';
 import '../services/alarms.dart';
+import '../services/assistant.dart';
 import '../services/google_sync.dart';
 import '../state.dart';
 import 'widgets.dart';
@@ -116,6 +117,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
               label: const Text('Task list'),
               onPressed: () => _editCalendar(context, s.newCalendar(CalendarKind.tasks))),
         ]),
+        header('Assistant'),
+        const _AssistantSettings(),
         header('Alarms and screen takeover'),
         ListTile(
           leading: const Icon(Icons.notifications_active_outlined),
@@ -227,4 +230,84 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       ),
     );
   }
+}
+
+class _AssistantSettings extends StatefulWidget {
+  const _AssistantSettings();
+  @override
+  State<_AssistantSettings> createState() => _AssistantSettingsState();
+}
+
+class _AssistantSettingsState extends State<_AssistantSettings> {
+  bool _hasKey = false;
+  String _model = Assistant.models.first;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final k = await Assistant.apiKey();
+    final m = await Assistant.model();
+    if (!mounted) return;
+    setState(() {
+      _hasKey = k != null;
+      _model = m;
+    });
+  }
+
+  Future<void> _editKey() async {
+    final c = TextEditingController();
+    final v = await showDialog<String>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Gemini API key'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('Create a free key at aistudio.google.com/apikey. It is stored encrypted on this phone only.'),
+          TextField(controller: c, obscureText: true, autocorrect: false, decoration: const InputDecoration(labelText: 'API key')),
+        ]),
+        actions: [
+          if (_hasKey) TextButton(onPressed: () => Navigator.pop(d, ''), child: const Text('Remove')),
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, c.text), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (v == null) return;
+    await Assistant.setApiKey(v);
+    await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(children: [
+        ListTile(
+          leading: const Icon(Icons.key),
+          title: const Text('Gemini API key'),
+          subtitle: Text(_hasKey ? 'Saved' : 'Not set: the assistant needs your own key'),
+          onTap: _editKey,
+        ),
+        ListTile(
+          leading: const Icon(Icons.auto_awesome),
+          title: const Text('Model'),
+          subtitle: Text(_model),
+          onTap: () async {
+            final m = await showDialog<String>(
+              context: context,
+              builder: (d) => SimpleDialog(title: const Text('Gemini model'), children: [
+                for (final m in Assistant.models)
+                  SimpleDialogOption(
+                    onPressed: () => Navigator.pop(d, m),
+                    child: Text(m + (m == Assistant.models.first ? ' (fast, free tier)' : ''),
+                        style: TextStyle(fontWeight: m == _model ? FontWeight.bold : null)),
+                  ),
+              ]),
+            );
+            if (m == null) return;
+            await Assistant.setModel(m);
+            setState(() => _model = m);
+          },
+        ),
+      ]);
 }

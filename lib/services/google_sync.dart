@@ -97,12 +97,13 @@ class GoogleSync {
     try {
       final cal = gcal.CalendarApi(client);
       final tasks = gtasks.TasksApi(client);
+      await _ensureHabitsCalendar(cal);
       await _linkCalendars(db, cal, tasks, report);
       final calendars = await db.calendars();
       for (final c in calendars.where((c) => c.googleId != null)) {
         try {
           if (c.kind == CalendarKind.events) {
-            await _pushEvents(db, cal, c, report);
+            if (!c.readOnly) await _pushEvents(db, cal, c, report);
             await _pullEvents(db, cal, c, report);
           } else {
             await _pushTasks(db, tasks, c, report);
@@ -111,6 +112,11 @@ class GoogleSync {
         } catch (e) {
           report.errors.add('${c.name}: $e');
         }
+      }
+      try {
+        await _syncHabits(db, cal, report);
+      } catch (e) {
+        report.errors.add('Habits: $e');
       }
     } catch (e) {
       report.errors.add('$e');
@@ -133,13 +139,20 @@ class GoogleSync {
     final remoteCals = <gcal.CalendarListEntry>[];
     String? page;
     do {
-      final r = await cal.calendarList.list(minAccessRole: 'writer', pageToken: page);
+      final r = await cal.calendarList.list(minAccessRole: 'freeBusyReader', pageToken: page);
       remoteCals.addAll(r.items ?? const []);
       page = r.nextPageToken;
     } while (page != null);
 
     for (final r in remoteCals) {
-      if (r.id == null || byGoogle.containsKey(r.id)) continue;
+      if (r.id == null) continue;
+      final ro = r.accessRole != 'owner' && r.accessRole != 'writer';
+      final known = byGoogle[r.id];
+      if (known is SubCalendar) {
+        if (known.readOnly != ro) await db.saveCalendar(known..readOnly = ro);
+        continue;
+      }
+      if (known != null) continue;
       final defaultLocal = local.where((c) => c.id == defaultEventsId && c.googleId == null);
       if (r.primary == true && defaultLocal.isNotEmpty) {
         final d = defaultLocal.first..googleId = r.id;
@@ -151,6 +164,7 @@ class GoogleSync {
         name: r.summaryOverride ?? r.summary ?? 'Google calendar',
         color: _hex(r.backgroundColor) ?? calendarPalette[0],
         kind: CalendarKind.events,
+        readOnly: ro,
         googleId: r.id,
       ));
     }
@@ -183,6 +197,102 @@ class GoogleSync {
         c.googleId = created.id;
       }
       await db.saveCalendar(c);
+    }
+  }
+
+  // ---- habits ----
+  // Each habit is one repeating event in a Google calendar named "Habits".
+  // That calendar is kept out of the phone's calendar list so habits don't
+  // show twice.
+
+  static const _habitsCalKey = 'habits_calendar_id';
+  static const _habitDeletesKey = 'habit_events_to_delete';
+
+  static Future<void> queueHabitDelete(String eventId) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList(_habitDeletesKey, [...?p.getStringList(_habitDeletesKey), eventId]);
+  }
+
+  Future<String> _ensureHabitsCalendar(gcal.CalendarApi cal) async {
+    final p = await SharedPreferences.getInstance();
+    var id = p.getString(_habitsCalKey);
+    if (id != null) {
+      try {
+        await cal.calendars.get(id);
+      } catch (_) {
+        id = null;
+      }
+    }
+    if (id == null) {
+      String? page;
+      do {
+        final r = await cal.calendarList.list(minAccessRole: 'owner', pageToken: page);
+        id ??= r.items?.where((c) => c.summary == 'Habits').firstOrNull?.id;
+        page = r.nextPageToken;
+      } while (page != null && id == null);
+      id ??= (await cal.calendars.insert(gcal.Calendar(summary: 'Habits', timeZone: tz.local.name))).id;
+      await p.setString(_habitsCalKey, id!);
+    }
+    await ignoreRemote(id);
+    return id;
+  }
+
+  gcal.Event _habitEvent(Habit h) {
+    final created = dateOnly(h.createdAt);
+    final days = (h.weekdays.toList()..sort()).map((d) => const ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'][d - 1]);
+    final rule = 'RRULE:FREQ=WEEKLY;BYDAY=${days.join(',')}';
+    final start = h.reminderMinutes == null
+        ? gcal.EventDateTime(date: DateTime.utc(created.year, created.month, created.day))
+        : gcal.EventDateTime(
+            dateTime: created.add(Duration(minutes: h.reminderMinutes!)).toUtc(), timeZone: tz.local.name);
+    final end = h.reminderMinutes == null
+        ? gcal.EventDateTime(date: DateTime.utc(created.year, created.month, created.day + 1))
+        : gcal.EventDateTime(
+            dateTime: created.add(Duration(minutes: h.reminderMinutes! + 15)).toUtc(), timeZone: tz.local.name);
+    return gcal.Event(
+      summary: h.name,
+      description: h.targetPerDay > 1 ? '${h.targetPerDay} times a day · tracked in Scheduler' : 'Tracked in Scheduler',
+      start: start,
+      end: end,
+      recurrence: [rule],
+      transparency: 'transparent',
+      reminders: gcal.EventReminders(useDefault: false, overrides: []),
+    );
+  }
+
+  Future<void> _syncHabits(AppDb db, gcal.CalendarApi cal, SyncReport report) async {
+    final calId = await _ensureHabitsCalendar(cal);
+    final p = await SharedPreferences.getInstance();
+    for (final id in p.getStringList(_habitDeletesKey) ?? const <String>[]) {
+      try {
+        await cal.events.delete(calId, id);
+      } catch (_) {}
+    }
+    await p.remove(_habitDeletesKey);
+    for (final h in await db.habits()) {
+      if (h.archived) {
+        if (h.googleEventId != null) {
+          try {
+            await cal.events.delete(calId, h.googleEventId!);
+          } catch (_) {}
+          await db.saveHabit(h..googleEventId = null);
+        }
+        continue;
+      }
+      final ev = _habitEvent(h);
+      gcal.Event saved;
+      if (h.googleEventId == null) {
+        saved = await cal.events.insert(ev, calId);
+      } else {
+        try {
+          saved = await cal.events.update(ev, calId, h.googleEventId!);
+        } on gcal.DetailedApiRequestError catch (e) {
+          if (e.status != 404 && e.status != 410) rethrow;
+          saved = await cal.events.insert(ev, calId);
+        }
+      }
+      if (saved.id != h.googleEventId) await db.saveHabit(h..googleEventId = saved.id);
+      report.pushed++;
     }
   }
 
@@ -238,6 +348,7 @@ class GoogleSync {
   Future<void> _pullEvents(AppDb db, gcal.CalendarApi api, SubCalendar c, SyncReport report) async {
     String? page;
     String? nextToken;
+    final exceptions = <gcal.Event>[];
     try {
       do {
         final r = await api.events.list(
@@ -249,7 +360,11 @@ class GoogleSync {
           pageToken: page,
         );
         for (final ev in r.items ?? const <gcal.Event>[]) {
-          await _applyEvent(db, c, ev, report);
+          if (ev.recurringEventId != null) {
+            exceptions.add(ev);
+          } else {
+            await _applyEvent(db, c, ev, report);
+          }
         }
         page = r.nextPageToken;
         nextToken = r.nextSyncToken ?? nextToken;
@@ -262,6 +377,10 @@ class GoogleSync {
       }
       rethrow;
     }
+    // Series masters first, so each moved/cancelled repeat finds its parent.
+    for (final ev in exceptions) {
+      await _applyException(db, c, ev, report);
+    }
     c
       ..syncToken = nextToken ?? c.syncToken
       ..lastSync = DateTime.now();
@@ -270,8 +389,6 @@ class GoogleSync {
 
   Future<void> _applyEvent(AppDb db, SubCalendar c, gcal.Event ev, SyncReport report) async {
     if (ev.id == null) return;
-    // Edited single instances of a recurring series are not modelled yet.
-    if (ev.recurringEventId != null) return;
     final existing = await db.itemByGoogleId(c.id, ev.id!);
     if (ev.status == 'cancelled') {
       if (existing != null) {
@@ -320,6 +437,25 @@ class GoogleSync {
       ..updatedAt = ev.updated?.toLocal() ?? DateTime.now();
     await db.saveItem(item);
     report.pulled++;
+  }
+
+  /// A single repeat changed in Google: hide it on the series and, unless it was
+  /// cancelled, keep the changed copy as its own item.
+  Future<void> _applyException(AppDb db, SubCalendar c, gcal.Event ev, SyncReport report) async {
+    final parent = await db.itemByGoogleId(c.id, ev.recurringEventId!);
+    final o = ev.originalStartTime;
+    final original = o?.dateTime?.toLocal() ??
+        (o?.date != null ? DateTime(o!.date!.year, o.date!.month, o.date!.day) : null);
+    if (parent != null && original != null) {
+      final ms = original.millisecondsSinceEpoch;
+      if (!parent.exdates.contains(ms)) {
+        parent.exdates = [...parent.exdates, ms];
+        await db.saveItem(parent);
+      }
+    }
+    await _applyEvent(db, c, ev, report);
+    final copy = await db.itemByGoogleId(c.id, ev.id!);
+    if (copy != null && copy.rrule != null) await db.saveItem(copy..rrule = null);
   }
 
   // ---- tasks ----

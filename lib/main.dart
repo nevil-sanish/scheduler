@@ -28,10 +28,37 @@ class SchedulerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    ThemeData theme(Brightness b) => ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF1A73E8), brightness: b),
-          useMaterial3: true,
-        );
+    ThemeData theme(Brightness b) {
+      final scheme = ColorScheme.fromSeed(seedColor: const Color(0xFF2563EB), brightness: b);
+      return ThemeData(
+        colorScheme: scheme,
+        useMaterial3: true,
+        scaffoldBackgroundColor: scheme.surface,
+        appBarTheme: AppBarTheme(
+          backgroundColor: scheme.surface,
+          surfaceTintColor: Colors.transparent,
+          centerTitle: false,
+          titleTextStyle: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: scheme.onSurface),
+        ),
+        cardTheme: CardThemeData(
+          elevation: 0,
+          color: scheme.surfaceContainerHigh,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        ),
+        listTileTheme: const ListTileThemeData(contentPadding: EdgeInsets.symmetric(horizontal: 16)),
+        floatingActionButtonTheme: FloatingActionButtonThemeData(
+          backgroundColor: scheme.primary,
+          foregroundColor: scheme.onPrimary,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        ),
+        navigationBarTheme: NavigationBarThemeData(
+          backgroundColor: scheme.surfaceContainer,
+          indicatorColor: scheme.primaryContainer,
+          labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
+        ),
+        snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+      );
+    }
     return CalendarControllerProvider<Occurrence>(
       controller: EventController<Occurrence>(),
       child: MaterialApp(

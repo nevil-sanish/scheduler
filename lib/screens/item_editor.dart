@@ -101,7 +101,10 @@ class _ItemEditorState extends State<ItemEditor> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final cals = s.calendars.where((c) => c.kind == _kindFor(i.type)).toList();
+    final readOnly = s.calendar(i.calendarId)?.readOnly ?? false;
+    final cals = s.calendars
+        .where((c) => c.kind == _kindFor(i.type) && (!c.readOnly || c.id == i.calendarId))
+        .toList();
     if (!cals.any((c) => c.id == i.calendarId) && cals.isNotEmpty) i.calendarId = cals.first.id;
     final df = DateFormat.yMMMEd();
     final tf = DateFormat.jm();
@@ -110,7 +113,8 @@ class _ItemEditorState extends State<ItemEditor> {
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
-        actions: [
+        title: readOnly ? const Text('View only') : null,
+        actions: readOnly ? const [] : [
           if (!_isNew)
             IconButton(
               icon: const Icon(Icons.delete_outline),
@@ -128,7 +132,9 @@ class _ItemEditorState extends State<ItemEditor> {
           ),
         ],
       ),
-      body: ListView(
+      body: AbsorbPointer(
+        absorbing: readOnly,
+        child: ListView(
         padding: const EdgeInsets.only(bottom: 32),
         children: [
           Padding(
@@ -260,6 +266,7 @@ class _ItemEditorState extends State<ItemEditor> {
             onChanged: (v) => setState(() => i.takeover = v),
           ),
         ],
+      ),
       ),
     );
   }

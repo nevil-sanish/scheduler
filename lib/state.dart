@@ -33,6 +33,19 @@ class AppState extends ChangeNotifier {
   Map<String, Map<int, int>> habitLogs = {};
   Set<String> occurrenceDone = {};
 
+  /// Bumped on every change; screens use it to skip recomputing.
+  int version = 0;
+  final Map<String, List<Occurrence>> _occCache = {};
+  final Map<String, HabitStats> _statsCache = {};
+
+  @override
+  void notifyListeners() {
+    version++;
+    _occCache.clear();
+    _statsCache.clear();
+    super.notifyListeners();
+  }
+
   bool syncing = false;
   String? lastSyncMessage;
   TakeoverRequest? takeover;
@@ -85,7 +98,11 @@ class AppState extends ChangeNotifier {
   List<SubCalendar> get eventCalendars => calendars.where((c) => c.kind == CalendarKind.events).toList();
   List<SubCalendar> get taskCalendars => calendars.where((c) => c.kind == CalendarKind.tasks).toList();
 
-  List<Occurrence> occurrences(DateTime from, DateTime to, {ItemType? type}) {
+  List<Occurrence> occurrences(DateTime from, DateTime to, {ItemType? type}) =>
+      _occCache.putIfAbsent('${from.millisecondsSinceEpoch}|${to.millisecondsSinceEpoch}|${type?.name}',
+          () => _computeOccurrences(from, to, type));
+
+  List<Occurrence> _computeOccurrences(DateTime from, DateTime to, ItemType? type) {
     final vis = visibleCalendarIds;
     final out = <Occurrence>[
       for (final i in items)
@@ -99,7 +116,8 @@ class AppState extends ChangeNotifier {
       : o.item.done;
 
   int habitCount(Habit h, DateTime day) => habitLogs[h.id]?[dayKey(day)] ?? 0;
-  HabitStats stats(Habit h) => computeStats(h, habitLogs[h.id] ?? const {}, DateTime.now());
+  HabitStats stats(Habit h) =>
+      _statsCache.putIfAbsent(h.id, () => computeStats(h, habitLogs[h.id] ?? const {}, DateTime.now()));
 
   // ---- calendars ----
 
@@ -185,10 +203,11 @@ class AppState extends ChangeNotifier {
   Future<void> saveHabit(Habit h) async {
     await db.saveHabit(h);
     habits = await db.habits();
-    await _changed();
+    await _changed(push: true);
   }
 
   Future<void> deleteHabit(Habit h) async {
+    if (h.googleEventId != null) await GoogleSync.queueHabitDelete(h.googleEventId!);
     await db.deleteHabit(h.id);
     habits = await db.habits();
     habitLogs.remove(h.id);

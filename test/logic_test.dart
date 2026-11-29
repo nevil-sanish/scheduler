@@ -49,6 +49,12 @@ void main() {
       expect(o.map((x) => x.start.month).toList(), [12, 1, 2]);
     });
 
+    test('exdates hide moved or cancelled repeats', () {
+      final i = _item(rrule: 'FREQ=DAILY')..exdates = [DateTime(2026, 12, 2, 9).millisecondsSinceEpoch];
+      final o = occurrencesIn(i, DateTime(2026, 12, 1), DateTime(2026, 12, 4));
+      expect(o.map((x) => x.start.day).toList(), [1, 3]);
+    });
+
     test('describeRule', () {
       expect(describeRule(null), 'Does not repeat');
       expect(describeRule('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO'), 'Every 2 weeks on MO');

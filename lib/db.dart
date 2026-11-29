@@ -9,18 +9,29 @@ class AppDb {
 
   static Future<AppDb> open({String? path}) async {
     final file = path ?? p.join(await getDatabasesPath(), 'scheduler.db');
-    final db = await openDatabase(file, version: 1, onCreate: (db, _) async {
+    final db = await openDatabase(file, version: 3, onUpgrade: (db, from, _) async {
+      if (from < 3) {
+        await db.execute('ALTER TABLE calendars ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0');
+        await db.execute('ALTER TABLE habits ADD COLUMN google_event_id TEXT');
+      }
+      if (from < 2) {
+        await db.execute('ALTER TABLE items ADD COLUMN exdates TEXT');
+        // Full re-pull so earlier-skipped single-repeat changes arrive.
+        await db.execute('UPDATE calendars SET sync_token = NULL');
+      }
+    }, onCreate: (db, _) async {
       await db.execute('''CREATE TABLE calendars(
         id TEXT PRIMARY KEY, name TEXT NOT NULL, color INTEGER NOT NULL,
         kind TEXT NOT NULL, visible INTEGER NOT NULL DEFAULT 1,
-        google_id TEXT, sync_token TEXT, last_sync INTEGER)''');
+        google_id TEXT, sync_token TEXT, last_sync INTEGER,
+        read_only INTEGER NOT NULL DEFAULT 0)''');
       await db.execute('''CREATE TABLE items(
         id TEXT PRIMARY KEY, calendar_id TEXT NOT NULL, type TEXT NOT NULL,
         title TEXT NOT NULL, description TEXT, location TEXT,
         start INTEGER NOT NULL, "end" INTEGER NOT NULL, all_day INTEGER NOT NULL,
         rrule TEXT, reminders TEXT, takeover INTEGER NOT NULL, done INTEGER NOT NULL,
         google_id TEXT, dirty INTEGER NOT NULL, deleted INTEGER NOT NULL,
-        updated_at INTEGER NOT NULL)''');
+        updated_at INTEGER NOT NULL, exdates TEXT)''');
       await db.execute('CREATE INDEX items_cal ON items(calendar_id)');
       await db.execute('CREATE INDEX items_google ON items(google_id)');
       // Per-occurrence completion for recurring tasks.
@@ -29,7 +40,8 @@ class AppDb {
       await db.execute('''CREATE TABLE habits(
         id TEXT PRIMARY KEY, name TEXT NOT NULL, color INTEGER NOT NULL,
         weekdays TEXT NOT NULL, target INTEGER NOT NULL, reminder INTEGER,
-        takeover INTEGER NOT NULL, archived INTEGER NOT NULL, created_at INTEGER NOT NULL)''');
+        takeover INTEGER NOT NULL, archived INTEGER NOT NULL, created_at INTEGER NOT NULL,
+        google_event_id TEXT)''');
       await db.execute('''CREATE TABLE habit_log(
         habit_id TEXT NOT NULL, day INTEGER NOT NULL, count INTEGER NOT NULL,
         PRIMARY KEY(habit_id, day))''');

@@ -33,6 +33,7 @@ List<Occurrence> occurrencesIn(Item item, DateTime from, DateTime to) {
   return rule
       .getInstances(start: start, after: after, includeAfter: true, before: before)
       .map((d) => Occurrence(item, _local(d), _local(d).add(dur)))
+      .where((o) => !item.exdates.contains(o.start.millisecondsSinceEpoch))
       .where((o) => o.end.isAfter(from) || o.start == from)
       .toList();
 }

@@ -11,6 +11,7 @@ class SubCalendar {
     required this.color,
     required this.kind,
     this.visible = true,
+    this.readOnly = false,
     this.googleId,
     this.syncToken,
     this.lastSync,
@@ -21,6 +22,9 @@ class SubCalendar {
   int color;
   CalendarKind kind;
   bool visible;
+
+  /// Calendars you can only view in Google (Birthdays, holidays, shared ones).
+  bool readOnly;
 
   /// Google Calendar id (events) or Google Tasks list id (tasks).
   String? googleId;
@@ -35,6 +39,7 @@ class SubCalendar {
         'color': color,
         'kind': kind.name,
         'visible': visible ? 1 : 0,
+        'read_only': readOnly ? 1 : 0,
         'google_id': googleId,
         'sync_token': syncToken,
         'last_sync': lastSync?.millisecondsSinceEpoch,
@@ -46,6 +51,7 @@ class SubCalendar {
         color: m['color'] as int,
         kind: CalendarKind.values.byName(m['kind'] as String),
         visible: (m['visible'] as int) == 1,
+        readOnly: (m['read_only'] as int? ?? 0) == 1,
         googleId: m['google_id'] as String?,
         syncToken: m['sync_token'] as String?,
         lastSync: _date(m['last_sync']),
@@ -71,6 +77,7 @@ class Item {
     this.googleId,
     this.dirty = true,
     this.deleted = false,
+    this.exdates = const [],
     DateTime? updatedAt,
   }) : updatedAt = updatedAt ?? DateTime.now();
 
@@ -96,6 +103,10 @@ class Item {
   String? googleId;
   bool dirty;
   bool deleted;
+
+  /// Original start times (ms) of repeats that were moved or cancelled in Google;
+  /// the moved ones exist as their own items.
+  List<int> exdates;
   DateTime updatedAt;
 
   Duration get duration => end.difference(start);
@@ -119,6 +130,7 @@ class Item {
         'dirty': dirty ? 1 : 0,
         'deleted': deleted ? 1 : 0,
         'updated_at': updatedAt.millisecondsSinceEpoch,
+        'exdates': exdates.join(','),
       };
 
   factory Item.fromMap(Map<String, Object?> m) => Item(
@@ -138,6 +150,7 @@ class Item {
         googleId: m['google_id'] as String?,
         dirty: (m['dirty'] as int) == 1,
         deleted: (m['deleted'] as int) == 1,
+        exdates: _ints(m['exdates'] as String?),
         updatedAt: _date(m['updated_at']),
       );
 
@@ -162,6 +175,7 @@ class Habit {
     this.reminderMinutes,
     this.takeover = true,
     this.archived = false,
+    this.googleEventId,
     DateTime? createdAt,
   }) : createdAt = createdAt ?? DateTime.now();
 
@@ -177,6 +191,9 @@ class Habit {
   int? reminderMinutes;
   bool takeover;
   bool archived;
+
+  /// Repeating event mirroring this habit in the Google "Habits" calendar.
+  String? googleEventId;
   DateTime createdAt;
 
   Color get colorValue => Color(color);
@@ -191,6 +208,7 @@ class Habit {
         'reminder': reminderMinutes,
         'takeover': takeover ? 1 : 0,
         'archived': archived ? 1 : 0,
+        'google_event_id': googleEventId,
         'created_at': createdAt.millisecondsSinceEpoch,
       };
 
@@ -203,6 +221,7 @@ class Habit {
         reminderMinutes: m['reminder'] as int?,
         takeover: (m['takeover'] as int) == 1,
         archived: (m['archived'] as int) == 1,
+        googleEventId: m['google_event_id'] as String?,
         createdAt: _date(m['created_at']),
       );
 }

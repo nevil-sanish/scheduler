@@ -6,7 +6,6 @@ import 'package:provider/provider.dart';
 
 import '../models.dart';
 import '../state.dart';
-import 'habits_screen.dart';
 import 'widgets.dart';
 
 /// Full-screen view shown when a schedule fires: what is starting now plus
@@ -94,15 +93,18 @@ class _TakeoverScreenState extends State<TakeoverScreen> {
             Expanded(
               child: Card(
                 margin: const EdgeInsets.symmetric(horizontal: 12),
-                child: ListView(padding: const EdgeInsets.symmetric(vertical: 8), children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                    child: Text('Still to do today', style: Theme.of(context).textTheme.titleSmall),
-                  ),
+                child: ListView(padding: const EdgeInsets.fromLTRB(16, 10, 16, 10), children: [
+                  Text('Still to do today', style: Theme.of(context).textTheme.labelLarge),
+                  const SizedBox(height: 4),
                   if (rest.isEmpty && habitsLeft.isEmpty)
-                    const ListTile(title: Text('Nothing else today 🎉')),
-                  for (final o in rest) OccurrenceTile(o),
-                  for (final h in habitsLeft) HabitRow(h, day: today),
+                    const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Text('Nothing else today 🎉')),
+                  for (final o in rest)
+                    _CompactRow(
+                      color: s.calendar(o.item.calendarId)?.colorValue ?? Colors.blue,
+                      time: o.item.allDay ? 'All day' : DateFormat.jm().format(o.start),
+                      title: o.item.title,
+                    ),
+                  for (final h in habitsLeft) _CompactRow(color: h.colorValue, time: 'Habit', title: h.name),
                 ]),
               ),
             ),
@@ -110,7 +112,7 @@ class _TakeoverScreenState extends State<TakeoverScreen> {
               padding: const EdgeInsets.all(12),
               child: Column(children: [
                 Row(children: [
-                  for (final m in [5, 10, 30])
+                  for (final m in [5, 10])
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -120,7 +122,7 @@ class _TakeoverScreenState extends State<TakeoverScreen> {
                             await s.snooze(r, by: Duration(minutes: m));
                             _close();
                           },
-                          child: Text('Snooze $m'),
+                          child: Text('Snooze $m min'),
                         ),
                       ),
                     ),
@@ -131,8 +133,13 @@ class _TakeoverScreenState extends State<TakeoverScreen> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                       child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(foregroundColor: onColor, side: BorderSide(color: onColor)),
-                        icon: const Icon(Icons.update),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: onColor,
+                          side: BorderSide(color: onColor, width: 1.5),
+                          minimumSize: const Size.fromHeight(60),
+                          textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+                        ),
+                        icon: const Icon(Icons.update, size: 24),
                         label: const Text('Reschedule'),
                         onPressed: () => _reschedule(s, r),
                       ),
@@ -142,8 +149,13 @@ class _TakeoverScreenState extends State<TakeoverScreen> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                       child: FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: onColor, foregroundColor: color),
-                        icon: Icon(canComplete ? Icons.check : Icons.close),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: onColor,
+                          foregroundColor: color,
+                          minimumSize: const Size.fromHeight(60),
+                          textStyle: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                        ),
+                        icon: Icon(canComplete ? Icons.check : Icons.close, size: 24),
                         label: Text(canComplete ? 'Done' : 'Dismiss'),
                         onPressed: () async {
                           if (canComplete) {
@@ -179,4 +191,26 @@ class _TakeoverScreenState extends State<TakeoverScreen> {
     }
     _close();
   }
+}
+
+class _CompactRow extends StatelessWidget {
+  const _CompactRow({required this.color, required this.time, required this.title});
+  final Color color;
+  final String time;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(children: [
+          Container(width: 4, height: 16, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2))),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 64,
+            child: Text(time,
+                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          ),
+          Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13))),
+        ]),
+      );
 }

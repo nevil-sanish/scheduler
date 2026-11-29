@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 
 import '../models.dart';
 import '../state.dart';
+import 'account_button.dart';
+import 'alarms_screen.dart';
 import 'assistant_screen.dart';
 import 'habits_screen.dart';
 import 'widgets.dart';
@@ -29,6 +31,7 @@ class TodayScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 68,
+        actions: const [AccountButton()],
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -46,13 +49,16 @@ class TodayScreen extends StatelessWidget {
           ListView(
             padding: const EdgeInsets.only(bottom: 96),
             children: [
-              _Progress(
-                tasksDone: tasks.where(s.isOccurrenceDone).length,
-                tasksTotal: tasks.length,
-                habitsDone: habits.where((h) => s.habitCount(h, today) >= h.targetPerDay).length,
-                habitsTotal: habits.length,
-                events: events.length,
+              _Summary(
+                upcoming: events.where((o) => o.end.isAfter(now)).length,
+                openTasks: s.items
+                        .where((i) => i.type == ItemType.task && !i.isRecurring && !i.done && !i.deleted)
+                        .length +
+                    tasks.where((o) => o.item.isRecurring && !s.isOccurrenceDone(o)).length,
+                openHabits: habits.where((h) => s.habitCount(h, today) < h.targetPerDay).length,
               ),
+              _NextUp(next: events.where((o) => !o.item.allDay && o.start.isAfter(now)).firstOrNull),
+              const _AlarmCard(),
               header('Schedule'),
               if (events.isEmpty) const ListTile(title: Text('No events today')),
               for (final o in events) OccurrenceTile(o),
@@ -141,68 +147,94 @@ class TodayScreen extends StatelessWidget {
 
 String _greeting(int h) => h < 12 ? 'Good morning' : (h < 17 ? 'Good afternoon' : 'Good evening');
 
-class _Progress extends StatelessWidget {
-  const _Progress({
-    required this.tasksDone,
-    required this.tasksTotal,
-    required this.habitsDone,
-    required this.habitsTotal,
-    required this.events,
-  });
-  final int tasksDone, tasksTotal, habitsDone, habitsTotal, events;
+/// Big counts: events still to come today, open tasks, habits left today.
+class _Summary extends StatelessWidget {
+  const _Summary({required this.upcoming, required this.openTasks, required this.openHabits});
+  final int upcoming;
+  final int openTasks;
+  final int openHabits;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final total = tasksTotal + habitsTotal;
-    final frac = total == 0 ? 1.0 : (tasksDone + habitsDone) / total;
-    Widget stat(IconData i, String v, String l) => Expanded(
-      child: Row(
-        children: [
-          Icon(i, size: 20, color: scheme.primary),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(v, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-                Text(l, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
-              ],
-            ),
+    final c = Theme.of(context).colorScheme;
+    Widget cell(int n, String label, IconData icon, Color color) => Expanded(
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+            decoration: BoxDecoration(color: c.surfaceContainerHigh, borderRadius: BorderRadius.circular(20)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(icon, size: 20, color: color),
+              const SizedBox(height: 6),
+              TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: n.toDouble()),
+                duration: const Duration(milliseconds: 450),
+                curve: Curves.easeOutCubic,
+                builder: (_, v, _) => Text('${v.round()}',
+                    style: TextStyle(fontSize: 34, fontWeight: FontWeight.w700, height: 1.1, color: c.onSurface)),
+              ),
+              Text(label, style: TextStyle(fontSize: 12.5, color: c.onSurfaceVariant)),
+            ]),
           ),
-        ],
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+      child: Row(children: [
+        cell(upcoming, 'events left', Icons.event, c.primary),
+        const SizedBox(width: 10),
+        cell(openTasks, 'open tasks', Icons.check_circle_outline, Colors.teal),
+        const SizedBox(width: 10),
+        cell(openHabits, 'habits left', Icons.local_fire_department, Colors.deepOrange),
+      ]),
+    );
+  }
+}
+
+/// The next timed event today and when it starts.
+class _NextUp extends StatelessWidget {
+  const _NextUp({required this.next});
+  final Occurrence? next;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final o = next;
+    final mins = o == null ? 0 : o.start.difference(DateTime.now()).inMinutes;
+    final inText = mins < 60 ? 'in $mins min' : 'in ${mins ~/ 60} h ${mins % 60} min';
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      color: c.primaryContainer,
+      child: ListTile(
+        leading: Icon(Icons.schedule, color: c.onPrimaryContainer),
+        title: Text(o == null ? 'Nothing else scheduled today' : o.item.title,
+            maxLines: 1, overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontWeight: FontWeight.w600, color: c.onPrimaryContainer)),
+        subtitle: o == null
+            ? null
+            : Text('${DateFormat.jm().format(o.start)} · $inText',
+                style: TextStyle(color: c.onPrimaryContainer.withValues(alpha: 0.8))),
+        onTap: o == null ? null : () => openEditor(context, o.item),
       ),
     );
+  }
+}
+
+/// Next alarm, and the way into the Alarms page.
+class _AlarmCard extends StatelessWidget {
+  const _AlarmCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final now = DateTime.now();
+    final next = s.alarms.map((a) => a.nextAfter(now)).whereType<DateTime>().fold<DateTime?>(
+        null, (b, d) => b == null || d.isBefore(b) ? d : b);
     return Card(
-      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 56,
-              height: 56,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Positioned.fill(
-                    child: CircularProgressIndicator(
-                      value: frac,
-                      strokeWidth: 6,
-                      strokeCap: StrokeCap.round,
-                      backgroundColor: scheme.surfaceContainerHighest,
-                    ),
-                  ),
-                  Text('${(frac * 100).round()}%', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                ],
-              ),
-            ),
-            const SizedBox(width: 16),
-            stat(Icons.event, '$events', 'events'),
-            stat(Icons.task_alt, '$tasksDone/$tasksTotal', 'tasks'),
-            stat(Icons.local_fire_department, '$habitsDone/$habitsTotal', 'habits'),
-          ],
-        ),
+      margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      child: ListTile(
+        leading: const Icon(Icons.alarm),
+        title: Text(next == null ? 'Set an alarm' : 'Alarm ${DateFormat('EEE h:mm a').format(next)}'),
+        subtitle: Text(next == null ? 'Any number of alarms, with a sum to stop them' : ringsIn(next)),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AlarmsScreen())),
       ),
     );
   }

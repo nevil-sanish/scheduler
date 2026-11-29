@@ -91,6 +91,7 @@ class AppState extends ChangeNotifier {
     showBirthdays = prefs.getBool('show_birthdays') ?? true;
     showHolidays = prefs.getBool('show_holidays') ?? true;
     showTasksInCalendar = prefs.getBool('show_tasks_calendar') ?? true;
+    _taskListOrder = prefs.getStringList('task_list_order') ?? [];
     await _loadSnoozes();
     notifyListeners();
   }
@@ -168,7 +169,25 @@ class AppState extends ChangeNotifier {
   SubCalendar? calendar(String id) => calendars.where((c) => c.id == id).firstOrNull;
   Set<String> get visibleCalendarIds => {for (final c in calendars) if (c.visible) c.id};
   List<SubCalendar> get eventCalendars => calendars.where((c) => c.kind == CalendarKind.events).toList();
-  List<SubCalendar> get taskCalendars => calendars.where((c) => c.kind == CalendarKind.tasks).toList();
+  /// Task lists in the user's order (new lists go last).
+  List<SubCalendar> get taskCalendars {
+    final l = calendars.where((c) => c.kind == CalendarKind.tasks).toList();
+    int pos(SubCalendar c) {
+      final i = _taskListOrder.indexOf(c.id);
+      return i < 0 ? 1 << 20 : i;
+    }
+
+    l.sort((a, b) => pos(a).compareTo(pos(b)));
+    return l;
+  }
+
+  List<String> _taskListOrder = [];
+
+  Future<void> reorderTaskLists(List<String> ids) async {
+    _taskListOrder = ids;
+    await (await SharedPreferences.getInstance()).setStringList('task_list_order', ids);
+    notifyListeners();
+  }
 
   List<Occurrence> occurrences(DateTime from, DateTime to, {ItemType? type}) =>
       _occCache.putIfAbsent('${from.millisecondsSinceEpoch}|${to.millisecondsSinceEpoch}|${type?.name}',

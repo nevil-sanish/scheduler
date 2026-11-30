@@ -74,7 +74,7 @@ class AppState extends ChangeNotifier {
 
   StreamSubscription<String>? _openSub;
 
-  String? get accountEmail => GoogleSync.instance.account?.email;
+  String? get accountEmail => GoogleSync.instance.user?.email;
 
   Future<void> load() async {
     calendars = await db.calendars();
@@ -218,6 +218,12 @@ class AppState extends ChangeNotifier {
   List<Occurrence> occurrences(DateTime from, DateTime to, {ItemType? type}) =>
       _occCache.putIfAbsent('${from.millisecondsSinceEpoch}|${to.millisecondsSinceEpoch}|${type?.name}',
           () => _computeOccurrences(from, to, type));
+
+  /// Every occurrence, hidden calendars included (for the assistant).
+  List<Occurrence> allOccurrences(DateTime from, DateTime to) => [
+        for (final i in items)
+          if (!i.deleted && calendar(i.calendarId)?.name != 'Habits') ...occurrencesIn(i, from, to)
+      ]..sort((a, b) => a.start.compareTo(b.start));
 
   List<Occurrence> _computeOccurrences(DateTime from, DateTime to, ItemType? type) {
     final vis = visibleCalendarIds;
@@ -514,7 +520,7 @@ class AppState extends ChangeNotifier {
   /// Accounts signed in on this phone: email -> (name, photo URL).
   List<({String email, String? name, String? photo})> accounts = [];
 
-  String? get accountPhoto => GoogleSync.instance.account?.photoUrl;
+  String? get accountPhoto => GoogleSync.instance.user?.photo;
 
   Future<void> _loadAccounts() async {
     final p = await SharedPreferences.getInstance();
@@ -528,7 +534,7 @@ class AppState extends ChangeNotifier {
   /// Opens the local database that belongs to the signed-in account. The first
   /// account keeps the original database so nothing is lost on upgrade.
   Future<void> _useAccountDb() async {
-    final a = GoogleSync.instance.account;
+    final a = GoogleSync.instance.user;
     if (a == null) return;
     final p = await SharedPreferences.getInstance();
     final dbs = Map<String, String>.from(jsonDecode(p.getString('account_dbs') ?? '{}') as Map);
@@ -536,7 +542,7 @@ class AppState extends ChangeNotifier {
     await p.setString('account_dbs', jsonEncode(dbs));
     GoogleSync.scope = file.isEmpty ? '' : '${a.email}/';
     accounts.removeWhere((x) => x.email == a.email);
-    accounts.insert(0, (email: a.email, name: a.displayName, photo: a.photoUrl));
+    accounts.insert(0, (email: a.email, name: a.name, photo: a.photo));
     await p.setString('accounts', jsonEncode([
       for (final x in accounts) {'email': x.email, 'name': x.name, 'photo': x.photo}
     ]));
@@ -570,7 +576,7 @@ class AppState extends ChangeNotifier {
   Timer? _pushDebounce;
 
   Future<void> sync({bool interactive = false}) async {
-    if (syncing || GoogleSync.instance.account == null) return;
+    if (syncing || GoogleSync.instance.user == null) return;
     syncing = true;
     notifyListeners();
     try {
@@ -589,7 +595,7 @@ class AppState extends ChangeNotifier {
   Future<void> _changed({bool push = false}) async {
     notifyListeners();
     await reschedule();
-    if (push && GoogleSync.instance.account != null) {
+    if (push && GoogleSync.instance.user != null) {
       _pushDebounce?.cancel();
       _pushDebounce = Timer(const Duration(seconds: 3), () => sync());
     }

@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import 'about_screen.dart';
+import 'settings_screen.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -31,7 +34,19 @@ class TodayScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 68,
-        actions: const [AccountButton()],
+        actions: [
+          IconButton(
+            tooltip: 'About, support and legal',
+            icon: const Icon(Icons.info_outline),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AboutScreen())),
+          ),
+          IconButton(
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen())),
+          ),
+          const AccountButton(),
+        ],
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

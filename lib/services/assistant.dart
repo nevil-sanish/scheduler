@@ -11,10 +11,25 @@ import '../state.dart';
 /// Gemini-backed assistant that reads and changes the schedule through function calls.
 /// The user's own API key is kept in the Android keystore, never in the build.
 class Assistant {
-  Assistant(this.state);
+  Assistant(this.state, {required this.confirm});
   final AppState state;
 
-  static const models = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-2.5-flash'];
+  /// Asks the user (in the app, not in chat) to approve a change. Creating never asks.
+  final Future<bool> Function(String what) confirm;
+
+  static const _needsOk = {
+    'update_item',
+    'delete_item',
+    'complete_task',
+    'update_habit',
+    'delete_habit',
+    'log_habit',
+    'update_alarm',
+    'delete_alarm',
+    'set_display',
+  };
+
+  static const models = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-2.5-flash'];
   static const _keyName = 'gemini_api_key';
   static const _modelPref = 'gemini_model';
   static const _storage = FlutterSecureStorage();
@@ -90,7 +105,12 @@ class Assistant {
         final name = c['name'] as String;
         Object? result;
         try {
-          result = await _run(name, (c['args'] as Map?)?.cast<String, dynamic>() ?? const {});
+          final args = (c['args'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
+          if (_needsOk.contains(name) && !await confirm(_describe(name, args))) {
+            result = {'cancelled': true, 'reason': 'The user said no. Do not retry; ask what they want instead.'};
+          } else {
+            result = await _run(name, args);
+          }
         } catch (e) {
           result = {'error': '$e'};
         }
@@ -127,9 +147,16 @@ You are the assistant inside Agentic Scheduler, a calendar, tasks, habits and al
 Now is ${DateFormat('EEEE yyyy-MM-dd HH:mm').format(now)} local time (UTC offset ${now.timeZoneOffset.inMinutes} minutes).
 Use the tools to read and change the user's schedule, habits, alarms and display settings. Never invent ids: call get_schedule, list_habits, list_alarms or list_calendars first to find them.
 Times you send and receive are local, formatted yyyy-MM-ddTHH:mm. For a request like "tomorrow afternoon", pick a sensible time and say which.
-Before deleting anything, ask the user to confirm in the conversation, then delete only after they agree.
+Creating events, tasks, habits and alarms needs no confirmation: just do it. Every edit, completion, log or delete is shown to the user for approval by the app itself, so call the tool directly and never ask "are you sure" in chat. If a tool result says cancelled, accept it and ask what they would like instead.
+Work like a careful human assistant:
+- Resolve what the user means before acting. To find an item by name use search_items; for "today", "tomorrow", "this week" use get_schedule over that range. If several items match, ask which one in one short question.
+- Use sensible defaults: meetings 1 hour, reminders 10 minutes before, tasks without a time are all-day, morning 9:00, afternoon 15:00, evening 19:00, tonight 21:00. Never create an event in the past; move it to the next sensible date.
+- Do several steps in one go when asked, for example create three tasks, or move every meeting on Friday.
+- Answer questions about the schedule from tool data only, with titles and times, in order. Say when there is nothing.
+- After acting, say exactly what changed with title, day and time, for example: Added Dentist on Tuesday 2 Dec at 10 am.
+get_schedule and search_items already include hidden calendars; never change calendar visibility unless the user asks to show or hide one.
 Items on read-only calendars (birthdays, holidays, shared) cannot be changed.
-Your replies are read aloud, so keep them short and plain: one to three sentences, no markdown, no lists of ids.''';
+Your replies are read aloud, so keep them short and plain: one to four sentences, no markdown, no ids, natural times like "10 am".''';
   }
 
   // ---- tools ----
@@ -145,6 +172,19 @@ Your replies are read aloud, so keep them short and plain: one to three sentence
           'to': {'type': 'string', 'description': 'yyyy-MM-dd, exclusive'},
         },
         'required': ['from', 'to'],
+      },
+    },
+    {
+      'name': 'search_items',
+      'description':
+          'Find events and tasks whose title, description or location contains the text (case-insensitive). '
+          'Returns each item with its next occurrence.',
+      'parameters': {
+        'type': 'object',
+        'properties': {
+          'text': {'type': 'string'},
+        },
+        'required': ['text'],
       },
     },
     {
@@ -323,7 +363,10 @@ Your replies are read aloud, so keep them short and plain: one to three sentence
           'vibrate': {'type': 'boolean'},
           'math_to_stop': {'type': 'boolean', 'description': 'Require solving a sum to turn it off'},
           'snooze_minutes': {'type': 'integer', 'description': '0 for no snooze, 5 or 10'},
-          'awake_check_minutes': {'type': 'integer', 'description': 'Ask "Are you awake?" this many minutes after turning off: 0 (off), 2, 3 or 5'},
+          'awake_check_minutes': {
+            'type': 'integer',
+            'description': 'Ask "Are you awake?" this many minutes after turning off: 0 (off), 2, 3 or 5',
+          },
         },
         'required': ['time'],
       },
@@ -395,6 +438,57 @@ Your replies are read aloud, so keep them short and plain: one to three sentence
     return int.parse(p[0]) * 60 + int.parse(p[1]);
   }
 
+  DateTime _nextStart(Item i, DateTime now) {
+    if (!i.isRecurring) return i.start;
+    final o = state
+        .allOccurrences(dateOnly(now), dateOnly(now).add(const Duration(days: 366)))
+        .where((o) => o.item.id == i.id)
+        .firstOrNull;
+    return o?.start ?? i.start;
+  }
+
+  // A plain sentence for the confirmation dialog; the first line is the title.
+  String _describe(String name, Map<String, dynamic> a) {
+    String item() => state.items.where((x) => x.id == a['id']).firstOrNull?.title ?? 'this item';
+    String habit() => state.habits.where((x) => x.id == a['id']).firstOrNull?.name ?? 'this habit';
+    String alarm() {
+      final x = state.alarms.where((x) => x.id == a['id']).firstOrNull;
+      return x == null ? 'this alarm' : 'the ${_hm(x.minutes)} alarm${x.label.isEmpty ? '' : ' (${x.label})'}';
+    }
+
+    String changes(Map<String, String> labels) => [
+      for (final e in labels.entries)
+        if (a[e.key] != null) '${e.value} → ${a[e.key] is List ? (a[e.key] as List).join(', ') : a[e.key]}',
+    ].join('\n');
+    switch (name) {
+      case 'update_item':
+        return 'Change "${item()}"?\n${changes({'title': 'Title', 'start': 'Start', 'end': 'End', 'description': 'Notes', 'location': 'Place', 'reminder_minutes': 'Reminder (min before)', 'full_screen_reminder': 'Full-screen reminder'})}';
+      case 'delete_item':
+        return 'Delete "${item()}"?';
+      case 'complete_task':
+        return '${a['done'] == false ? 'Mark as not done' : 'Mark as done'}: "${item()}"${a['date'] != null ? ' on ${a['date']}' : ''}?';
+      case 'update_habit':
+        return 'Change habit "${habit()}"?\n${changes({'name': 'Name', 'weekdays': 'Days', 'reminder_time': 'Reminder', 'target_per_day': 'Times per day', 'archived': 'Archived', 'full_screen_reminder': 'Full-screen reminder'})}';
+      case 'delete_habit':
+        return 'Delete habit "${habit()}" and its history?';
+      case 'log_habit':
+        return 'Log "${habit()}" ${a['count'] ?? 1} time(s)${a['date'] != null ? ' on ${a['date']}' : ' today'}?';
+      case 'update_alarm':
+        return 'Change ${alarm()}?\n${changes({'time': 'Time', 'label': 'Label', 'days': 'Days', 'enabled': 'On', 'volume': 'Volume', 'vibrate': 'Vibrate', 'math_to_stop': 'Sum to stop', 'snooze_minutes': 'Snooze', 'awake_check_minutes': 'Check if awake'})}';
+      case 'delete_alarm':
+        return 'Delete ${alarm()}?';
+      case 'set_display':
+        final cal = a['calendar_id'] == null ? null : state.calendar(a['calendar_id'])?.name;
+        final lines = [
+          if (cal != null) '$cal → ${a['visible'] == false ? 'hidden' : 'shown'}',
+          for (final k in ['tasks', 'birthdays', 'holidays'])
+            if (a[k] != null) '$k → ${a[k] == true ? 'shown' : 'hidden'}',
+        ];
+        return 'Change what the calendar shows?\n${lines.join('\n')}';
+    }
+    return 'Allow $name?';
+  }
+
   Habit _habit(String id) {
     final h = state.habits.where((h) => h.id == id).firstOrNull;
     if (h == null) throw 'No habit with id $id';
@@ -442,7 +536,7 @@ Your replies are read aloud, so keep them short and plain: one to three sentence
         final to = dateOnly(_parse(a['to']));
         return {
           'items': [
-            for (final o in state.occurrences(from, to))
+            for (final o in state.allOccurrences(from, to))
               {
                 'id': o.item.id,
                 'type': o.item.type.name,
@@ -454,6 +548,7 @@ Your replies are read aloud, so keep them short and plain: one to three sentence
                 if (o.item.location.isNotEmpty) 'location': o.item.location,
                 'calendar': state.calendar(o.item.calendarId)?.name,
                 if (state.calendar(o.item.calendarId)?.readOnly ?? false) 'read_only': true,
+                if (!(state.calendar(o.item.calendarId)?.visible ?? true)) 'hidden_calendar': true,
               },
           ],
           'habits_due': [
@@ -466,6 +561,28 @@ Your replies are read aloud, so keep them short and plain: one to three sentence
                 },
           ],
         };
+      case 'search_items':
+        final q = (a['text'] as String).toLowerCase().trim();
+        final now = DateTime.now();
+        final hits = state.items.where(
+          (i) =>
+              !i.deleted &&
+              (i.title.toLowerCase().contains(q) ||
+                  i.description.toLowerCase().contains(q) ||
+                  i.location.toLowerCase().contains(q)),
+        );
+        return [
+          for (final i in hits.take(25))
+            {
+              'id': i.id,
+              'type': i.type.name,
+              'title': i.title,
+              if (i.undated) 'date': 'none' else 'start': _fmt.format(_nextStart(i, now)),
+              if (i.isRecurring) 'repeats': i.rrule,
+              if (i.type == ItemType.task) 'done': i.done,
+              'calendar': state.calendar(i.calendarId)?.name,
+            },
+        ];
       case 'list_calendars':
         return [
           for (final c in state.calendars)
@@ -538,7 +655,7 @@ Your replies are read aloud, so keep them short and plain: one to three sentence
         if (i.isRecurring) {
           if (a['date'] == null) throw 'date is required for a repeating task';
           final d = dateOnly(_parse(a['date']));
-          final o = state.occurrences(d, d.add(const Duration(days: 1))).where((o) => o.item.id == i.id).firstOrNull;
+          final o = state.allOccurrences(d, d.add(const Duration(days: 1))).where((o) => o.item.id == i.id).firstOrNull;
           if (o == null) throw 'That task does not occur on ${a['date']}';
           start = o.start;
         }

@@ -387,7 +387,7 @@ class _AssistantSettingsState extends State<_AssistantSettings> {
                   SimpleDialogOption(
                     onPressed: () => Navigator.pop(d, m),
                     child: Text(
-                      m + (m == Assistant.models.first ? ' (fast, free tier)' : ''),
+                      m + (m == Assistant.models.first ? ' (recommended)' : m.contains('lite') ? ' (fastest)' : ''),
                       style: TextStyle(fontWeight: m == _model ? FontWeight.bold : null),
                     ),
                   ),

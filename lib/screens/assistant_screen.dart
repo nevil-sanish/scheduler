@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:provider/provider.dart';
@@ -21,7 +22,26 @@ class AssistantScreen extends StatefulWidget {
 }
 
 class _AssistantScreenState extends State<AssistantScreen> {
-  late final Assistant _ai = Assistant(context.read<AppState>());
+  late final Assistant _ai = Assistant(context.read<AppState>(), confirm: _confirm);
+
+  Future<bool> _confirm(String what) async {
+    if (!mounted) return false;
+    await _tts.stop();
+    if (!mounted) return false;
+    final lines = what.split('\n');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(lines.first),
+        content: lines.length > 1 ? Text(lines.skip(1).join('\n')) : null,
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('No')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Yes, do it')),
+        ],
+      ),
+    );
+    return ok ?? false;
+  }
   final _speech = SpeechToText();
   final _tts = FlutterTts();
   final _input = TextEditingController();
@@ -48,6 +68,7 @@ class _AssistantScreenState extends State<AssistantScreen> {
 
   @override
   void dispose() {
+    _silence?.cancel();
     _handsFree = false;
     _speech.cancel();
     _tts.stop();
@@ -87,20 +108,57 @@ class _AssistantScreenState extends State<AssistantScreen> {
     }
   }
 
+  // Android's recognizer ends a session after a short pause, so sessions are chained
+  // and the words collected until the user is quiet for [_quiet].
+  static const _quiet = Duration(seconds: 3);
+  static const _nothingSaid = Duration(seconds: 8);
+  String _heard = '';
+  Timer? _silence;
+
+  void _armSilence(Duration d) {
+    _silence?.cancel();
+    _silence = Timer(d, _finishListening);
+  }
+
+  Future<void> _finishListening() async {
+    _silence?.cancel();
+    if (!_listening) return;
+    // _partial already holds the earlier sessions' words plus the current one.
+    final text = (_partial.trim().isNotEmpty ? _partial : _heard).trim();
+    setState(() => _listening = false);
+    await _speech.stop();
+    if (text.isEmpty) {
+      _handsFree = false;
+    } else {
+      _send(text, voice: true);
+    }
+  }
+
   Future<void> _listen() async {
     if (_listening) {
       _handsFree = false;
-      await _speech.stop();
-      return;
+      return _finishListening();
     }
     await _tts.stop();
     final ok = await _speech.initialize(
       onStatus: (s) {
-        if (!mounted) return;
-        if (s == 'done' || s == 'notListening') setState(() => _listening = false);
+        if (!mounted || !_listening) return;
+        if (s == 'done' || s == 'notListening') {
+          // The recognizer stopped on a short pause: keep listening.
+          Future<void>.delayed(const Duration(milliseconds: 150), () {
+            if (mounted && _listening && !_speech.isListening) _session();
+          });
+        }
       },
       onError: (e) {
-        if (mounted) setState(() => _listening = false);
+        if (!mounted || !_listening) return;
+        if (e.errorMsg == 'error_no_match' || e.errorMsg == 'error_speech_timeout') {
+          Future<void>.delayed(const Duration(milliseconds: 150), () {
+            if (mounted && _listening && !_speech.isListening) _session();
+          });
+        } else {
+          _finishListening();
+        }
       },
     );
     if (!ok) {
@@ -113,25 +171,30 @@ class _AssistantScreenState extends State<AssistantScreen> {
     setState(() {
       _listening = true;
       _partial = '';
+      _heard = '';
     });
+    _armSilence(_nothingSaid);
+    await _session();
+  }
+
+  Future<void> _session() async {
     await _speech.listen(
       listenOptions: SpeechListenOptions(
         localeId: 'en_US',
-        pauseFor: const Duration(seconds: 3),
-        listenFor: const Duration(seconds: 45),
+        pauseFor: const Duration(seconds: 5),
+        listenFor: const Duration(seconds: 60),
         partialResults: true,
-        cancelOnError: true,
+        cancelOnError: false,
       ),
       onResult: (r) {
-        if (!mounted) return;
-        setState(() => _partial = r.recognizedWords);
+        if (!mounted || !_listening) return;
+        final words = r.recognizedWords.trim();
+        if (words.isNotEmpty) _armSilence(_quiet);
         if (r.finalResult) {
-          setState(() => _listening = false);
-          if (r.recognizedWords.trim().isEmpty) {
-            _handsFree = false;
-          } else {
-            _send(r.recognizedWords, voice: true);
-          }
+          if (words.isNotEmpty) _heard = '$_heard $words'.trim();
+          setState(() => _partial = _heard);
+        } else {
+          setState(() => _partial = '$_heard $words'.trim());
         }
       },
     );

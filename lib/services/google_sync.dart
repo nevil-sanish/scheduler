@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sign_in_as_googleapis_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 import 'package:googleapis/calendar/v3.dart' as gcal;
 import 'package:googleapis/tasks/v1.dart' as gtasks;
 import 'package:googleapis_auth/googleapis_auth.dart' show AuthClient;
@@ -34,6 +36,11 @@ class GoogleSync {
   final _uuid = const Uuid();
 
   GoogleSignInAccount? account;
+
+  /// The signed-in Google account. Restored from prefs at launch, so opening
+  /// the app never shows Google's sign-in sheet.
+  ({String email, String? name, String? photo})? user;
+  static const _currentKey = 'current_account';
   bool _ready = false;
 
   bool get configured => webClientId.isNotEmpty;
@@ -58,27 +65,45 @@ class GoogleSync {
     _ready = true;
   }
 
-  Future<GoogleSignInAccount?> restore() async {
+  Future<({String email, String? name, String? photo})?> restore() async {
     await init();
     if (!_ready) return null;
-    try {
-      account = await GoogleSignIn.instance.attemptLightweightAuthentication();
-    } catch (_) {
-      account = null;
+    final p = await SharedPreferences.getInstance();
+    final email = p.getString(_currentKey);
+    if (email != null) {
+      final saved = (jsonDecode(p.getString('accounts') ?? '[]') as List)
+          .cast<Map<String, dynamic>>()
+          .where((m) => m['email'] == email)
+          .firstOrNull;
+      return user = (email: email, name: saved?['name'] as String?, photo: saved?['photo'] as String?);
     }
-    return account;
+    // Installs from before the account was remembered: one silent attempt.
+    try {
+      final a = await GoogleSignIn.instance.attemptLightweightAuthentication();
+      if (a != null) await _remember(a);
+    } catch (_) {}
+    return user;
+  }
+
+  Future<void> _remember(GoogleSignInAccount a) async {
+    account = a;
+    user = (email: a.email, name: a.displayName, photo: a.photoUrl);
+    await (await SharedPreferences.getInstance()).setString(_currentKey, a.email);
   }
 
   Future<GoogleSignInAccount> signIn() async {
     await init();
     if (!_ready) throw StateError('GOOGLE_WEB_CLIENT_ID was not set at build time');
-    account = await GoogleSignIn.instance.authenticate(scopeHint: scopes);
-    await account!.authorizationClient.authorizeScopes(scopes);
-    return account!;
+    final a = await GoogleSignIn.instance.authenticate(scopeHint: scopes);
+    await a.authorizationClient.authorizeScopes(scopes);
+    await _remember(a);
+    return a;
   }
 
   Future<void> signOut() async {
     account = null;
+    user = null;
+    await (await SharedPreferences.getInstance()).remove(_currentKey);
     if (_ready) await GoogleSignIn.instance.disconnect();
   }
 
@@ -94,11 +119,27 @@ class GoogleSync {
   }
 
   Future<AuthClient?> _client({required bool interactive}) async {
+    final u = user;
+    if (u == null) return null;
+    await init();
     final a = account;
-    if (a == null) return null;
-    final auth = await a.authorizationClient.authorizationForScopes(scopes) ??
-        (interactive ? await a.authorizationClient.authorizeScopes(scopes) : null);
-    return auth?.authClient(scopes: scopes);
+    if (a != null) {
+      final auth = await a.authorizationClient.authorizationForScopes(scopes) ??
+          (interactive ? await a.authorizationClient.authorizeScopes(scopes) : null);
+      return auth?.authClient(scopes: scopes);
+    }
+    // Restored from prefs: ask Android for this account's token directly, without the sign-in sheet.
+    final tokens = await GoogleSignInPlatform.instance.clientAuthorizationTokensForScopes(
+      ClientAuthorizationTokensForScopesParameters(
+        request: AuthorizationRequestDetails(
+          scopes: scopes,
+          userId: null,
+          email: u.email,
+          promptIfUnauthorized: interactive,
+        ),
+      ),
+    );
+    return tokens == null ? null : GoogleSignInClientAuthorization(accessToken: tokens.accessToken).authClient(scopes: scopes);
   }
 
   /// Deletes a task list and its tasks in Google Tasks.

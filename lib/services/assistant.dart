@@ -322,7 +322,8 @@ Your replies are read aloud, so keep them short and plain: one to three sentence
           'volume': {'type': 'number', 'description': '0.05 to 1'},
           'vibrate': {'type': 'boolean'},
           'math_to_stop': {'type': 'boolean', 'description': 'Require solving a sum to turn it off'},
-          'snooze_minutes': {'type': 'integer', 'description': '5 or 10'},
+          'snooze_minutes': {'type': 'integer', 'description': '0 for no snooze, 5 or 10'},
+          'awake_check_minutes': {'type': 'integer', 'description': 'Ask "Are you awake?" this many minutes after turning off: 0 (off), 2, 3 or 5'},
         },
         'required': ['time'],
       },
@@ -409,7 +410,14 @@ Your replies are read aloud, so keep them short and plain: one to three sentence
     if (a['volume'] != null) x.volume = (a['volume'] as num).toDouble().clamp(0.05, 1.0);
     if (a['vibrate'] != null) x.vibrate = a['vibrate'] == true;
     if (a['math_to_stop'] != null) x.mathTask = a['math_to_stop'] == true;
-    if (a['snooze_minutes'] != null) x.snoozeMinutes = (a['snooze_minutes'] as num).toInt() <= 5 ? 5 : 10;
+    if (a['snooze_minutes'] != null) {
+      final m = (a['snooze_minutes'] as num).toInt();
+      x.snoozeMinutes = m <= 0 ? 0 : (m <= 5 ? 5 : 10);
+    }
+    if (a['awake_check_minutes'] != null) {
+      final m = (a['awake_check_minutes'] as num).toInt();
+      x.awakeCheckMinutes = const [0, 2, 3, 5].contains(m) ? m : 0;
+    }
     return x;
   }
 
@@ -596,6 +604,7 @@ Your replies are read aloud, so keep them short and plain: one to three sentence
               'vibrate': x.vibrate,
               'math_to_stop': x.mathTask,
               'snooze_minutes': x.snoozeMinutes,
+              'awake_check_minutes': x.awakeCheckMinutes,
               'sound': x.ringtoneName,
             },
         ];

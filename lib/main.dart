@@ -121,6 +121,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 
   void _onState() {
     _maybeShowRing();
+    _maybeShowAwake();
     _maybeShowTakeover();
   }
 
@@ -137,6 +138,24 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     await nav.push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => AlarmRingScreen(alarm: a)));
     _state.removeListener(closeWhenStopped);
     _ringOpen = false;
+  }
+
+  bool _awakeOpen = false;
+
+  Future<void> _maybeShowAwake() async {
+    final a = _state.awakeCheck;
+    if (_awakeOpen || a == null || !mounted) return;
+    _awakeOpen = true;
+    final nav = Navigator.of(context);
+    void closeWhenDone() {
+      if (_state.awakeCheck == null && nav.canPop()) nav.pop();
+    }
+
+    _state.addListener(closeWhenDone);
+    await nav.push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => AwakeCheckScreen(alarm: a)));
+    _state.removeListener(closeWhenDone);
+    _awakeOpen = false;
+    _maybeShowRing();
   }
 
   Future<void> _maybeShowTakeover() async {

@@ -6,7 +6,8 @@ import 'models.dart';
 const _alarmsTable = '''CREATE TABLE IF NOT EXISTS alarms(
   id TEXT PRIMARY KEY, minutes INTEGER NOT NULL, label TEXT, days TEXT,
   enabled INTEGER NOT NULL, ringtone TEXT, ringtone_name TEXT, volume REAL NOT NULL,
-  vibrate INTEGER NOT NULL, math INTEGER NOT NULL, snooze INTEGER NOT NULL)''';
+  vibrate INTEGER NOT NULL, math INTEGER NOT NULL, snooze INTEGER NOT NULL,
+  awake_check INTEGER NOT NULL DEFAULT 0)''';
 
 class AppDb {
   AppDb._(this.db);
@@ -14,7 +15,10 @@ class AppDb {
 
   static Future<AppDb> open({String? path, String name = 'scheduler.db'}) async {
     final file = path ?? p.join(await getDatabasesPath(), name);
-    final db = await openDatabase(file, version: 5, onUpgrade: (db, from, _) async {
+    final db = await openDatabase(file, version: 6, onUpgrade: (db, from, _) async {
+      if (from < 6 && from >= 5) {
+        await db.execute('ALTER TABLE alarms ADD COLUMN awake_check INTEGER NOT NULL DEFAULT 0');
+      }
       if (from < 5) {
         await db.execute('ALTER TABLE items ADD COLUMN birthday INTEGER NOT NULL DEFAULT 0');
         await db.execute(_alarmsTable);

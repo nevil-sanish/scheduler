@@ -49,6 +49,9 @@ class AppState extends ChangeNotifier {
   /// The clock alarm ringing now, if any.
   Alarm? ringing;
 
+  /// The alarm asking "Are you awake?" now, if any.
+  Alarm? awakeCheck;
+
   /// Bumped on every change; screens use it to skip recomputing.
   int version = 0;
   final Map<String, List<Occurrence>> _occCache = {};
@@ -151,19 +154,42 @@ class AppState extends ChangeNotifier {
     ringing = null;
     await Alarms.instance.stopSound();
     if (a != null) {
-      _snoozes.removeWhere((k, _) => k.startsWith('alarm:${a.id}:'));
+      _snoozes.removeWhere((k, _) => k.startsWith('alarm:${a.id}:') || k.startsWith('awake:${a.id}:'));
       if (snooze != null) {
         final at = DateTime.now().add(snooze);
         _snoozes['alarm:${a.id}:${at.millisecondsSinceEpoch}'] = (at, a.label.isEmpty ? 'Alarm' : a.label);
-      } else if (a.days.isEmpty) {
-        a.enabled = false;
-        await deviceDb.saveAlarm(a);
-        alarms = await deviceDb.alarms();
+      } else {
+        if (a.awakeCheckMinutes > 0) {
+          final at = DateTime.now().add(Duration(minutes: a.awakeCheckMinutes));
+          _snoozes['awake:${a.id}:${at.millisecondsSinceEpoch}'] = (at, 'Are you awake?');
+        }
+        if (a.days.isEmpty) {
+          a.enabled = false;
+          await deviceDb.saveAlarm(a);
+          alarms = await deviceDb.alarms();
+        }
       }
     }
     notifyListeners();
     await Alarms.instance.cancelShown();
     await reschedule();
+  }
+
+  /// The user answered the awake check in time: the alarm is done.
+  Future<void> confirmAwake() async {
+    awakeCheck = null;
+    notifyListeners();
+    await Alarms.instance.cancelShown();
+  }
+
+  /// No answer to the awake check: ring the alarm again.
+  Future<void> awakeTimedOut() async {
+    final a = awakeCheck;
+    awakeCheck = null;
+    if (a == null) return notifyListeners();
+    ringing = a;
+    notifyListeners();
+    await Alarms.instance.playSound(a);
   }
 
   SubCalendar? calendar(String id) => calendars.where((c) => c.id == id).firstOrNull;
@@ -353,14 +379,14 @@ class AppState extends ChangeNotifier {
     }
     for (final e in _snoozes.entries) {
       final p = e.key.split(':');
-      final alarm = p[0] == 'alarm' ? alarms.where((a) => a.id == p[1]).firstOrNull : null;
+      final alarm = p[0] == 'alarm' || p[0] == 'awake' ? alarms.where((a) => a.id == p[1]).firstOrNull : null;
       final req = alarm == null ? _resolve(e.key) : null;
       if (alarm == null && req == null) continue;
       triggers.add(Trigger(
         id: e.key.hashCode & 0x3FFFFFFF,
         at: e.value.$1,
         title: e.value.$2,
-        body: 'Snoozed',
+        body: p[0] == 'awake' ? 'Tap within 15 seconds' : 'Snoozed',
         payload: e.key,
         takeover: alarm != null || (req!.item?.takeover ?? req.habit!.takeover),
         alarm: alarm,
@@ -379,11 +405,19 @@ class AppState extends ChangeNotifier {
     final sep = raw.indexOf('|');
     final action = sep < 0 ? 'open' : raw.substring(0, sep);
     final payload = sep < 0 ? raw : raw.substring(sep + 1);
+    if (payload.startsWith('awake:')) {
+      final a = alarms.where((x) => x.id == payload.split(':')[1]).firstOrNull;
+      if (a == null) return;
+      awakeCheck = a;
+      notifyListeners();
+      return;
+    }
     if (payload.startsWith('alarm:')) {
       final id = payload.split(':')[1];
       final a = alarms.where((x) => x.id == id).firstOrNull;
       if (a == null) return;
-      if (action == 'snooze') {
+      // With snooze off, the notification's Snooze button just opens the ring screen.
+      if (action == 'snooze' && a.snoozeMinutes > 0) {
         ringing = a;
         return stopAlarm(snooze: Duration(minutes: a.snoozeMinutes));
       }

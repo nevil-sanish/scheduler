@@ -248,7 +248,8 @@ class Alarm {
     this.volume = 0.8,
     this.vibrate = true,
     this.mathTask = true,
-    this.snoozeMinutes = 5,
+    this.snoozeMinutes = 0,
+    this.awakeCheckMinutes = 0,
   });
 
   final String id;
@@ -268,6 +269,9 @@ class Alarm {
   /// Solve a sum to turn the alarm off.
   bool mathTask;
   int snoozeMinutes;
+
+  /// Minutes after turning off to ask "Are you awake?"; 0 is off.
+  int awakeCheckMinutes;
 
   int get hour => minutes ~/ 60;
   int get minute => minutes % 60;
@@ -295,6 +299,7 @@ class Alarm {
         'vibrate': vibrate ? 1 : 0,
         'math': mathTask ? 1 : 0,
         'snooze': snoozeMinutes,
+        'awake_check': awakeCheckMinutes,
       };
 
   factory Alarm.fromMap(Map<String, Object?> m) => Alarm(
@@ -309,6 +314,7 @@ class Alarm {
         vibrate: (m['vibrate'] as int) == 1,
         mathTask: (m['math'] as int) == 1,
         snoozeMinutes: m['snooze'] as int,
+        awakeCheckMinutes: (m['awake_check'] as int?) ?? 0,
       );
 }
 
